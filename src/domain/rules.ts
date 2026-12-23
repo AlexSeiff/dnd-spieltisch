@@ -148,14 +148,18 @@ export function rollInitiative(
     ...p,
     initiative: die(20) + modifier(p.dexterity),
   }));
+  const summary = (list: Combatant[]) =>
+    "Initiative gewürfelt: " +
+    orderParticipants(list)
+      .map((p) => p.name + " " + p.initiative)
+      .join(", ") +
+    ".";
+  const visible = rolled.filter((p) => !p.hidden);
   return appendEvent(
     { ...combat, participants: rolled },
-    "Initiative gewürfelt: " +
-      orderParticipants(rolled)
-        .map((p) => p.name + " " + p.initiative)
-        .join(", ") +
-      ".",
+    summary(rolled),
     stamp,
+    visible.length === rolled.length ? undefined : summary(visible),
   );
 }
 
@@ -172,11 +176,19 @@ export function appendEvent(
   combat: Combat,
   text: string,
   stamp = newStamp(),
+  publicText?: string | null,
 ): Combat {
   return {
     ...combat,
     events: [
-      { id: stamp.id, text: shortenEvent(text), time: stamp.time },
+      {
+        id: stamp.id,
+        text: shortenEvent(text),
+        time: stamp.time,
+        ...(publicText === undefined
+          ? {}
+          : { publicText: publicText && shortenEvent(publicText) }),
+      },
       ...combat.events,
     ].slice(0, 150),
   };
@@ -237,6 +249,7 @@ export function adjustParticipantHp(
           ? " erleidet " + -amount + " Schaden."
           : " erhält " + amount + " Heilung."),
       stamp,
+      target.hidden ? null : undefined,
     ),
   };
 }

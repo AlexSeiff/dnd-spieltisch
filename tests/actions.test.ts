@@ -6,8 +6,10 @@ import { canUndo, perform, undo } from "../src/domain/table.ts";
 import type { Table } from "../src/domain/table.ts";
 import { diff, revert } from "../src/domain/patch.ts";
 import { createCharacter, initialState } from "../src/domain/seed.ts";
-import { parseCampaign } from "../src/domain/storage.ts";
+import { parseCampaign } from "../src/domain/validate.ts";
 import { CONDITIONS } from "../src/domain/types.ts";
+import { isShown } from "../src/domain/atlas.ts";
+import { viewFor } from "../src/domain/view.ts";
 
 const gm: Actor = { role: "gm", characterId: null };
 const aelira: Actor = { role: "player", characterId: "aelira" };
@@ -267,4 +269,43 @@ test("Zufällige Spielverläufe bleiben gültig und vollständig rücknehmbar", 
     }
     assert.deepEqual(table.state, initial.state);
   }
+});
+
+test("Verborgenes fehlt in der Spieleransicht vollständig", () => {
+  let table = play(start(), { type: "combat.rollInitiative" });
+  table = play(table, { type: "combat.setInitiative", participantId: "goblin-0", initiative: 99 });
+  table = play(table, { type: "combat.advance" });
+  table = play(table, hit("goblin-0", -2));
+  table = play(table, { type: "combat.setCondition", participantId: "goblin-1", condition: "Liegend", active: true });
+  const secret = JSON.stringify(viewFor(table.state, aelira));
+  assert.doesNotMatch(secret, /goblin|Offene Fäden|Streitaxt/i);
+  const view = viewFor(table.state, aelira);
+  assert.equal(view.combat.activeId, null);
+  assert.match(view.combat.events[0].text, /Der Spielleiter ist am Zug/);
+  assert.equal(viewFor(table.state, gm), table.state);
+
+  table = play(table, { type: "combat.setHidden", participantIds: ["goblin-0"], hidden: false });
+  const shown = viewFor(table.state, aelira).combat;
+  const goblin = shown.participants.find((p) => p.id === "goblin-0")!;
+  assert.deepEqual([goblin.hp, goblin.maxHp, goblin.ac], [1, 1, 0]);
+  assert.equal(shown.activeId, "goblin-0");
+  assert.match(shown.events[0].text, /Höhlengoblin 1 erscheint/);
+  assert.throws(() =>
+    applyAction(table.state, { type: "combat.setHidden", participantIds: ["hero-brom"], hidden: true }, gm, context()),
+  );
+});
+
+test("Karten und Orte werden einzeln freigegeben", () => {
+  const image = "data:image/png;base64,AA==";
+  let table = play(start(), { type: "map.setImage", mapId: "dungeon", image });
+  assert.equal(viewFor(table.state, aelira).atlas?.images.dungeon, undefined);
+  table = play(table, { type: "map.setShown", key: "dungeon", shown: true });
+  const view = viewFor(table.state, aelira);
+  assert.equal(view.atlas?.images.dungeon, image);
+  assert.equal(isShown(view, "dungeon"), true);
+  assert.equal(isShown(view, "dungeon/vault"), false);
+  assert.deepEqual(parseCampaign(JSON.stringify(table.state)), table.state);
+  assert.throws(() =>
+    applyAction(table.state, { type: "map.setShown", key: "fremd", shown: true }, gm, context()),
+  );
 });

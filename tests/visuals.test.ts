@@ -8,7 +8,7 @@ import {
   dot,
 } from "../src/domain/diceGeometry.ts";
 import { initialState } from "../src/domain/seed.ts";
-import { parseCampaign } from "../src/domain/storage.ts";
+import { parseCampaign } from "../src/domain/validate.ts";
 import { ATLAS_MAPS } from "../src/domain/atlas.ts";
 import { MAP_IDS } from "../src/domain/types.ts";
 

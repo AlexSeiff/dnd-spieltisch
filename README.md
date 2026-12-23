@@ -1,6 +1,6 @@
 # Würfelwerk
 
-Ein lokal spielbarer D&D-Spieltisch mit deutscher Oberfläche. React, TypeScript und Vite.
+Ein D&D-Spieltisch mit deutscher Oberfläche: lokal im Browser oder gemeinsam an einem Online-Tisch. React, TypeScript und Vite, Server auf Cloudflare Workers.
 
 ## Lokal starten
 
@@ -28,7 +28,35 @@ npm.cmd run dev
 - Kampagnenname, Kapitel, Sitzung, Begegnungsname und SL-Notizen bearbeiten.
 - Automatisches lokales Speichern, JSON-Export und validierter Import mit Vorschau.
 
+## Online spielen
+
+Der Online-Tisch läuft als Cloudflare Worker mit einem Durable Object je Tisch. Er liefert App und Server unter einer Adresse aus. Die GitHub-Pages-Version bleibt rein lokal.
+
+**Einmalig einrichten** (kostenloses Cloudflare-Konto genügt):
+
+```powershell
+npx.cmd wrangler login
+npm.cmd run deploy
+npx.cmd wrangler secret put HOST_KEY
+```
+
+`HOST_KEY` ist der Eröffnungscode: Nur wer ihn kennt, kann Tische auf deinem Konto eröffnen. Nimm einen langen, zufälligen Wert. Spieler brauchen ihn nicht. Spätere Versionen veröffentlicht `npm.cmd run deploy`.
+
+**Eine Runde starten**
+
+1. Kampagne lokal vorbereiten oder importieren, dann oben **Online spielen** wählen und den Eröffnungscode eingeben.
+2. Unter **Am Tisch** für jeden Helden den Einladungslink kopieren und verschicken. Der Link legt Rolle und Held fest; eine Anmeldung gibt es nicht. Wer den Link hat, spielt den Helden. **Link erneuern** sperrt den alten.
+3. Gegner, Karten und Orte zeigst du mit **Alle zeigen** und **Spielern zeigen**. Neue Monster sind vor Kampfbeginn verborgen.
+
+Der Server prüft jede Aktion, würfelt selbst und schickt Spielern nur, was sie wissen dürfen. Nach einem Abbruch verbindet sich die App von selbst. Der Tisch ist eine Kopie der lokalen Kampagne; mit **Exportieren** holst du den Stand zurück. **Tisch auflösen** löscht alle Daten auf dem Server.
+
+**Lokal ausprobieren:** `npm.cmd run dev:online`, dann http://127.0.0.1:8787 mit dem Eröffnungscode `lokal`.
+
+**Daten:** Tische laufen und speichern nur in der EU (Durable-Objects-Jurisdiktion `eu`). Die Tisch-Kennung kann Cloudflare außerhalb protokollieren. Texte und Orte der mitgelieferten Beispielkarten stehen im öffentlichen Quellcode und sind deshalb nur in der Oberfläche verborgen.
+
 ## Datenspeicherung und Rollen
+
+Dieser Abschnitt beschreibt die lokale Version.
 
 Alle Daten liegen im localStorage dieses Browsers unter wuerfelwerk.campaign.v1. Keine Anmeldung, kein Backend, keine Live-Synchronisierung. Browserdaten löschen oder ein anderer Browser/Host/Port ergibt einen anderen Spielstand. Regelmäßig als JSON exportieren.
 
@@ -40,11 +68,11 @@ Mehrere Tabs desselben Browsers zeigen denselben Spielstand und übernehmen Änd
 
 Ein nicht lesbarer Spielstand wird zur Seite gelegt und lässt sich über den Hinweis am Seitenanfang herunterladen.
 
-Würfelergebnisse werden lokal über Web Crypto erzeugt und sind in der Online-Etappe serverseitig zu erzeugen/validieren.
+Würfelergebnisse werden lokal über Web Crypto erzeugt.
 
 ## Noch geplant
 
-Anmeldung und serverseitige Berechtigungen, gemeinsame Live-Runden, mehrere eigene Begegnungen und Karten, verborgene Kartenbereiche, Entfernungsmessung, Zauber/Ressourcen, Rettungswürfe, Todesrettungswürfe, Rasten und Levelaufstieg. Zustände sind aktuell Markierungen; Dauer und Regelwirkungen werden manuell verwaltet. Ausrüsten verändert die RK nicht automatisch. Regelbasis und Automatisierungsgrad sind noch festzulegen.
+Mehrere eigene Begegnungen und Karten, verborgene Kartenbereiche, Entfernungsmessung, Zauber/Ressourcen, Rettungswürfe, Todesrettungswürfe, Rasten und Levelaufstieg. Zustände sind aktuell Markierungen; Dauer und Regelwirkungen werden manuell verwaltet. Ausrüsten verändert die RK nicht automatisch. Regelbasis und Automatisierungsgrad sind noch festzulegen.
 
 Den vollständigen Entwicklungsplan findest du in [PLAN.md](PLAN.md).
 
@@ -52,6 +80,8 @@ Den vollständigen Entwicklungsplan findest du in [PLAN.md](PLAN.md).
 
 ```powershell
 npm.cmd test
+npm.cmd run build:online
+npm.cmd run test:online
 npm.cmd run build
 npm.cmd run preview
 ```
@@ -68,17 +98,20 @@ Die Tests prüfen Würfelformeln und Grenzen, Vorteil/Nachteil, TP-Regeln und Sy
 3. Die Online-Version speichert ihren Spielstand getrennt von localhost im jeweiligen Browser.
 4. Pull Requests laufen durch .github/workflows/ci.yml; sie veröffentlichen nichts.
 
-Vite verwendet relative Assetpfade (base: './'). Die App benötigt keine Server-Routen; Pages-Unterverzeichnisse funktionieren. Workflow basiert auf der [offiziellen Vite-Anleitung](https://vite.dev/guide/static-deploy.html#github-pages). Live-Runden brauchen zusätzlich ein Backend.
+Vite verwendet relative Assetpfade (base: './'). Die App benötigt keine Server-Routen; Pages-Unterverzeichnisse funktionieren. Workflow basiert auf der [offiziellen Vite-Anleitung](https://vite.dev/guide/static-deploy.html#github-pages).
 
 ## Projektstruktur
 
 - src/domain/: Datenmodell, Würfel-/Kampflogik, Speicherung und Beispieldaten.
   - actions.ts: alle Spielaktionen, ihre Berechtigungen und Prüfungen. Jede Änderung am Spielstand läuft über applyAction.
   - table.ts und patch.ts: Rückgängig je Teilnehmer.
-- src/hooks/: gemeinsamer Spielstand mit automatischem Speichern (useCampaign) und persönliche Einstellungen (usePrefs).
+  - view.ts: was ein Teilnehmer sehen darf. Geheimes wird hier entfernt, nicht in der Oberfläche.
+- server/: Cloudflare Worker und Durable Object des Online-Tischs.
+- src/online/: Einladungslinks und Verbindung.
+- src/hooks/: lokaler Tisch (useLocalTable), Online-Tisch (useOnlineTable) und persönliche Einstellungen (usePrefs).
 - src/components/: gemeinsame UI und Rasterkarte.
 - src/views/: Übersicht, Charakterbogen, Würfelraum, Inventar und Kampf.
-- tests/: Domänentests mit dem eingebauten Node-Test-Runner.
+- tests/: Domänentests mit dem eingebauten Node-Test-Runner; tests/online/ spielt eine Runde gegen den lokal gestarteten Server.
 - PLAN.md: Produktplan und weitere Etappen.
 
 ## Inhalte und Lizenzen

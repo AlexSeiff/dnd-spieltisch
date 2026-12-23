@@ -87,19 +87,21 @@ GitHub Pages liefert statische Dateien aus. Gemeinsame Live-Runden und geschütz
 - Rückgängig gilt je Teilnehmer und überschreibt keine zwischenzeitlichen Änderungen anderer. Würfe sind endgültig.
 - Persönliche Einstellungen (Rolle, eigener Charakter, geöffnete Karte, Raster) sind vom gemeinsamen Spielstand getrennt.
 
-## Etappe 2 – gemeinsame Online-Runde
+## Etappe 2 – gemeinsame Online-Runde (umgesetzt)
 
-- Anmeldung, Einladungen und Kampagnenmitgliedschaften.
-- Serverseitige Rollen und Eigentumsberechtigungen.
-- Synchronisierte Charakterwerte, Würfel und Kampfereignisse.
-- Serverseitige Würfe, Konfliktbehandlung, Wiederverbindung und Backups.
-- Geheime Daten getrennt speichern und nur berechtigte Informationen ausliefern.
+- Cloudflare Worker mit einem Durable Object je Tisch, Laufzeit und Speicher in der EU.
+- Einladungslink je Held statt Anmeldung; feste Rollen, Links erneuerbar.
+- Server prüft Aktionen, würfelt, speichert und schickt jedem nur seine Sicht.
+- Verborgene Gegner, Karten und Orte mit Freigabe durch den Spielleiter.
+- Wiederverbindung, Anwesenheit, Wurfmeldungen für alle.
+
+**Abnahme:** Ein SL und drei Spieler spielen einen Kampf, einer verbindet sich neu, niemand erhält Geheimes. Automatisch geprüft in `tests/online/table.test.ts`.
 
 ## Etappe 3 – Karten und Vorbereitung
 
 - Mehrere Karten/Begegnungen, dauerhafte Uploads und Figurenbibliothek.
 - Drag-and-drop, Rastergröße, Zoom und Entfernungsmessung.
-- Verborgene Gegner und manuelle Sichtfreigabe.
+- Verborgene Kartenbereiche (Nebel).
 - Begegnungen wiederverwenden und Beute verteilen.
 
 ## Etappe 4 – Komfort

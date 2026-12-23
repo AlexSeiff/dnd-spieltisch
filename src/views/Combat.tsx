@@ -11,6 +11,8 @@ import {
   X,
   Flag,
   History,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 import type { CampaignState, Role } from "../domain/types";
 import { CONDITIONS } from "../domain/types";
@@ -49,10 +51,10 @@ export function CombatView({
     selected && (role === "gm" || selected.characterId === ownId);
   const reveal = selected && (role === "gm" || selected.kind === "hero");
   const monsters = ordered.filter((p) => p.kind === "monster");
-  function addMonster(form: HTMLFormElement) {
+  async function addMonster(form: HTMLFormElement) {
     const data = new FormData(form),
       id = uid();
-    const added = act({
+    const added = await act({
       type: "combat.addMonster",
       monster: {
         id,
@@ -61,6 +63,7 @@ export function CombatView({
         ac: Number(data.get("ac")),
         dexterity: Number(data.get("dexterity")),
         initiative: Number(data.get("initiative")),
+        hidden: data.get("hidden") === "on",
       },
     });
     if (!added) return;
@@ -98,7 +101,7 @@ export function CombatView({
           </span>
           <div>
             <span className="eyebrow">AKTUELLE BEGEGNUNG</span>
-            <h2>{state.combat.name}</h2>
+            <h2>{state.combat.name || "Kein Kampf im Gange"}</h2>
             <p>
               {monsters.filter((p) => p.hp > 0).length} / {monsters.length}{" "}
               Gegner kampffähig · {state.characters.length} Helden
@@ -136,10 +139,10 @@ export function CombatView({
           </div>
         )}
       </section>
-      {active && (
+      {state.combat.started && (
         <div className="active-turn-notice">
           <span className="status-dot" />
-          <strong>{active.name}</strong> ist am Zug.
+          <strong>{active?.name || "Der Spielleiter"}</strong> ist am Zug.
           <span>Runde {state.combat.round}</span>
         </div>
       )}
@@ -150,6 +153,21 @@ export function CombatView({
               <Swords size={18} />
               Initiativreihenfolge
             </h2>
+            {monsters.some((p) => p.hidden) && (
+              <button
+                className="button ghost small-button"
+                onClick={() =>
+                  act({
+                    type: "combat.setHidden",
+                    participantIds: monsters.map((p) => p.id),
+                    hidden: false,
+                  })
+                }
+              >
+                <Eye size={15} />
+                Alle zeigen
+              </button>
+            )}
             {role === "gm" && (
               <button
                 className="button ghost small-button"
@@ -228,6 +246,7 @@ export function CombatView({
                       : p.hp === 0
                         ? "Besiegt"
                         : "Monster"}
+                    {p.hidden && " · Verborgen"}
                     {p.conditions.length > 0 && " · " + p.conditions.join(", ")}
                   </span>
                   {(role === "gm" || p.kind === "hero") && (
@@ -412,6 +431,21 @@ export function CombatView({
               </div>
               {role === "gm" && selected.kind === "monster" && (
                 <button
+                  className="button subtle remove-participant"
+                  onClick={() =>
+                    act({
+                      type: "combat.setHidden",
+                      participantIds: [selected.id],
+                      hidden: !selected.hidden,
+                    })
+                  }
+                >
+                  {selected.hidden ? <Eye size={14} /> : <EyeOff size={14} />}
+                  {selected.hidden ? "Spielern zeigen" : "Vor Spielern verbergen"}
+                </button>
+              )}
+              {role === "gm" && selected.kind === "monster" && (
+                <button
                   className="button ghost remove-participant"
                   onClick={() =>
                     act({
@@ -458,7 +492,7 @@ export function CombatView({
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              addMonster(e.currentTarget);
+              void addMonster(e.currentTarget);
             }}
           >
             <label className="field">
@@ -515,6 +549,14 @@ export function CombatView({
                 </label>
               ))}
             </div>
+            <label className="checkbox-label">
+              <input
+                type="checkbox"
+                name="hidden"
+                defaultChecked={!state.combat.started}
+              />
+              Vor Spielern verbergen
+            </label>
             <div className="modal-actions">
               <button
                 className="button ghost"

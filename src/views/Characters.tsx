@@ -48,14 +48,14 @@ export function Characters({
       ? state.characters.filter((c) => c.id === ownId)
       : state.characters;
   const character = visible.find((c) => c.id === selectedId) || visible[0];
-  function saveCharacter(c: Character) {
+  async function saveCharacter(c: Character) {
     const { id: characterId, inventory: _, ...fields } = c;
     const changes = Object.fromEntries(
       Object.entries(fields).filter(
         ([key, value]) => !same(value, original?.[key as keyof Character]),
       ),
     ) as CharacterChanges;
-    const saved = act(
+    const saved = await act(
       original
         ? { type: "character.update", characterId, changes }
         : { type: "character.create", character: c },
@@ -293,7 +293,7 @@ export function Characters({
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              saveCharacter(draft);
+              void saveCharacter(draft);
             }}
           >
             <div className="form-grid">

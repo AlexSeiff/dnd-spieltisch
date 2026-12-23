@@ -4,25 +4,38 @@ import {
   Upload,
   FolderHeart,
   Feather,
-  Laptop,
 } from "lucide-react";
 import type { CampaignState, Role } from "../domain/types";
-import { NumberInput } from "../components/ui";
+import { NumberInput, useDraftText } from "../components/ui";
 import type { Act } from "../components/ui";
 
 export function Journal({
   state,
   act,
   role,
+  online,
   exportCampaign,
   openImport,
 }: {
   state: CampaignState;
   act: Act;
   role: Role;
+  online: boolean;
   exportCampaign: () => void;
   openImport: () => void;
 }) {
+  const name = useDraftText(state.campaign.name, (name) =>
+      act({ type: "campaign.update", changes: { name } }),
+    ),
+    chapter = useDraftText(state.campaign.chapter, (chapter) =>
+      act({ type: "campaign.update", changes: { chapter } }),
+    ),
+    notes = useDraftText(state.campaign.notes, (notes) =>
+      act({ type: "campaign.update", changes: { notes } }),
+    ),
+    encounter = useDraftText(state.combat.name, (name) =>
+      act({ type: "combat.rename", name }),
+    );
   return (
     <>
       <div className="page-heading">
@@ -59,13 +72,7 @@ export function Journal({
                   Kampagnenname
                   <input
                     maxLength={150}
-                    value={state.campaign.name}
-                    onChange={(e) =>
-                      act({
-                        type: "campaign.update",
-                        changes: { name: e.target.value },
-                      })
-                    }
+                    {...name}
                   />
                 </label>
                 <div className="form-grid">
@@ -73,13 +80,7 @@ export function Journal({
                     Kapitel
                     <input
                       maxLength={150}
-                      value={state.campaign.chapter}
-                      onChange={(e) =>
-                        act({
-                          type: "campaign.update",
-                          changes: { chapter: e.target.value },
-                        })
-                      }
+                      {...chapter}
                     />
                   </label>
                   <label className="field">
@@ -98,10 +99,7 @@ export function Journal({
                   Begegnung
                   <input
                     maxLength={150}
-                    value={state.combat.name}
-                    onChange={(e) =>
-                      act({ type: "combat.rename", name: e.target.value })
-                    }
+                    {...encounter}
                   />
                 </label>
               </div>
@@ -134,13 +132,7 @@ export function Journal({
                   className="notebook-writing"
                   rows={13}
                   maxLength={100000}
-                  value={state.campaign.notes}
-                  onChange={(e) =>
-                    act({
-                      type: "campaign.update",
-                      changes: { notes: e.target.value },
-                    })
-                  }
+                  {...notes}
                   placeholder="Liebes Abenteuerbuch, heute …"
                   spellCheck
                   lang="de"
@@ -159,26 +151,21 @@ export function Journal({
               </span>
               <h2>Ein sicherer Platz für eure Geschichte.</h2>
               <p>
-                Dein Spielstand liegt im Browser auf diesem Gerät. Exportiere
-                ihn regelmäßig als Datei, um ihn zu sichern oder auf ein anderes
-                Gerät mitzunehmen.
+                {online
+                  ? "Euer Spielstand liegt auf dem Server. Exportiere ihn regelmäßig als Datei, um ihn zu sichern."
+                  : "Dein Spielstand liegt im Browser auf diesem Gerät. Exportiere ihn regelmäßig als Datei, um ihn zu sichern oder auf ein anderes Gerät mitzunehmen."}
               </p>
               <button className="button primary" onClick={exportCampaign}>
                 <Download size={17} />
                 Spielstand exportieren
               </button>
-              <button className="button subtle" onClick={openImport}>
-                <Upload size={17} />
-                Spielstand importieren
-              </button>
+              {!online && (
+                <button className="button subtle" onClick={openImport}>
+                  <Upload size={17} />
+                  Spielstand importieren
+                </button>
+              )}
             </section>
-            <div className="hint-box">
-              <Laptop size={20} />
-              <p>
-                Notizen werden beim Schreiben lokal gespeichert. Die Handschrift
-                ist auch ohne Internetverbindung verfügbar.
-              </p>
-            </div>
           </aside>
         </div>
       )}

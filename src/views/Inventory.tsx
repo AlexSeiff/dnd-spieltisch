@@ -318,9 +318,9 @@ export function Inventory({
           onClose={() => setDraft(null)}
         >
           <form
-            onSubmit={(e) => {
+            onSubmit={async (e) => {
               e.preventDefault();
-              if (act({ type: "item.save", characterId, item: draft }))
+              if (await act({ type: "item.save", characterId, item: draft }))
                 setDraft(null);
             }}
           >

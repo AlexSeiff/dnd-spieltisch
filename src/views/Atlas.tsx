@@ -12,9 +12,12 @@ import {
   Upload,
   Compass,
   Grid2X2,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 import type { CampaignState, MapId, Role } from "../domain/types";
-import { ATLAS_MAPS, atlasMap } from "../domain/atlas";
+import { ATLAS_MAPS, isShown, placeKey } from "../domain/atlas";
+import { Empty } from "../components/ui";
 import type { Act } from "../components/ui";
 import { readMapImage } from "../components/mapImage";
 import { BattleMap } from "../components/BattleMap";
@@ -40,7 +43,7 @@ export function Atlas({
   role,
   ownId,
   notify,
-  activeId,
+  activeId: chosenId,
   open: openMap,
   battleGrid,
   setBattleGrid,
@@ -55,7 +58,13 @@ export function Atlas({
   battleGrid: boolean;
   setBattleGrid: (grid: boolean) => void;
 }) {
-  const map = atlasMap(activeId);
+  // The GM sees everything and decides what is shown.
+  const visible = (key: string) => role === "gm" || isShown(state, key);
+  const maps = ATLAS_MAPS.filter((m) => visible(m.id));
+  const map = maps.find((m) => m.id === chosenId) || maps[0] || ATLAS_MAPS[0];
+  const activeId = map.id;
+  const toggleShown = (key: string) =>
+    act({ type: "map.setShown", key, shown: !isShown(state, key) });
   const [selectedId, setSelectedId] = useState(""),
     [zoom, setZoom] = useState(1),
     [grid, setGrid] = useState(false);
@@ -68,8 +77,11 @@ export function Atlas({
     top: number;
   } | null>(null);
   const image = state.atlas?.images[activeId],
-    places = image ? [] : map.places,
-    selected = places.find((p) => p.id === selectedId) || places[0];
+    places = image
+      ? []
+      : map.places.filter((p) => visible(placeKey(activeId, p.id))),
+    selected = places.find((p) => p.id === selectedId) || places[0],
+    destination = maps.find((m) => m.id === selected?.destination);
   useEffect(() => {
     setZoom(1);
     setSelectedId("");
@@ -93,7 +105,7 @@ export function Atlas({
     if (!file) return;
     try {
       const image = await readMapImage(file);
-      if (act({ type: "map.setImage", mapId: activeId, image }))
+      if (await act({ type: "map.setImage", mapId: activeId, image }))
         notify(
           "Eigene Karte geladen. Die Ortsmarkierungen der Beispielkarte sind ausgeblendet.",
         );
@@ -116,6 +128,8 @@ export function Atlas({
       }
     });
   };
+  if (!maps.length)
+    return <Empty>Der Spielleiter hat noch keine Karte freigegeben.</Empty>;
   return (
     <>
       <div className="page-heading">
@@ -130,10 +144,12 @@ export function Atlas({
             Folgt alten Wegen, entdeckt neue Orte und zeichnet euer Abenteuer.
           </p>
         </div>
-        <span className="badge">4 Karten · eine Geschichte</span>
+        <span className="badge">
+          {maps.length} {maps.length === 1 ? "Karte" : "Karten"}
+        </span>
       </div>
       <div className="atlas-library" aria-label="Kartenbibliothek">
-        {ATLAS_MAPS.map((m) => {
+        {maps.map((m) => {
           const Icon = icons[m.id];
           return (
             <button
@@ -160,7 +176,10 @@ export function Atlas({
               <span className="atlas-library-label">
                 <Icon size={18} />
                 <span>
-                  <small>{m.category}</small>
+                  <small>
+                    {m.category}
+                    {!isShown(state, m.id) && " · Verborgen"}
+                  </small>
                   <strong>{m.title}</strong>
                 </span>
                 <span className="atlas-card-dot" />
@@ -234,6 +253,28 @@ export function Atlas({
                 >
                   <Grid2X2 size={17} />
                 </button>
+                {role === "gm" && (
+                  <button
+                    className="icon-button"
+                    title={
+                      isShown(state, activeId)
+                        ? "Karte vor Spielern verbergen"
+                        : "Karte den Spielern zeigen"
+                    }
+                    aria-label={
+                      isShown(state, activeId)
+                        ? "Karte vor Spielern verbergen"
+                        : "Karte den Spielern zeigen"
+                    }
+                    onClick={() => toggleShown(activeId)}
+                  >
+                    {isShown(state, activeId) ? (
+                      <EyeOff size={17} />
+                    ) : (
+                      <Eye size={17} />
+                    )}
+                  </button>
+                )}
                 {role === "gm" && (
                   <button
                     className="icon-button"
@@ -312,7 +353,11 @@ export function Atlas({
                   <button
                     key={p.id}
                     className={
-                      "atlas-pin" + (selected?.id === p.id ? " active" : "")
+                      "atlas-pin" +
+                      (selected?.id === p.id ? " active" : "") +
+                      (isShown(state, placeKey(activeId, p.id))
+                        ? ""
+                        : " concealed")
                     }
                     style={{ left: p.x + "%", top: p.y + "%" }}
                     aria-label={p.name + " – " + p.kind}
@@ -331,7 +376,7 @@ export function Atlas({
               <span className="flex">
                 <Compass size={15} />
                 {image
-                  ? "Eigene Karte · lokal gespeichert"
+                  ? "Eigene Karte"
                   : "Ort anklicken, um mehr zu erfahren."}
               </span>
               <span className="map-scale">
@@ -364,15 +409,40 @@ export function Atlas({
                   <span className="eyebrow">{selected.kind}</span>
                   <h3>{selected.name}</h3>
                   <p>{selected.description}</p>
-                  {selected.destination && (
+                  {role === "gm" && (
+                    <button
+                      className="button subtle"
+                      onClick={() =>
+                        toggleShown(placeKey(activeId, selected.id))
+                      }
+                    >
+                      {isShown(state, placeKey(activeId, selected.id)) ? (
+                        <>
+                          <EyeOff size={16} />
+                          Vor Spielern verbergen
+                        </>
+                      ) : (
+                        <>
+                          <Eye size={16} />
+                          Spielern zeigen
+                        </>
+                      )}
+                    </button>
+                  )}
+                  {destination && (
                     <button
                       className="button primary"
-                      onClick={() => open(selected.destination!)}
+                      onClick={() => open(destination.id)}
                     >
-                      {atlasMap(selected.destination).category} öffnen
+                      {destination.category} öffnen
                       <ArrowUpRight size={16} />
                     </button>
                   )}
+                </div>
+              ) : !image ? (
+                <div className="place-description">
+                  <h3>Noch nichts entdeckt</h3>
+                  <p>Der Spielleiter deckt Orte im Lauf des Abenteuers auf.</p>
                 </div>
               ) : (
                 <div className="place-description">
@@ -398,7 +468,11 @@ export function Atlas({
                     <MapPin size={14} />
                     <span>
                       {p.name}
-                      <small>{p.kind}</small>
+                      <small>
+                        {p.kind}
+                        {!isShown(state, placeKey(activeId, p.id)) &&
+                          " · Verborgen"}
+                      </small>
                     </span>
                     <span>↗</span>
                   </button>

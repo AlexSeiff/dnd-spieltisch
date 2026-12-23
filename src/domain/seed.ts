@@ -209,6 +209,7 @@ export function initialState(): CampaignState {
       x: 7 + i,
       y: 3 + (i % 2),
       color: "red",
+      hidden: true,
     });
   return {
     schemaVersion: 1,

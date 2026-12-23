@@ -128,7 +128,7 @@ export function BattleMap({
     if (!file) return;
     try {
       const image = await readMapImage(file);
-      if (act?.({ type: "map.setImage", mapId: "bridge", image }))
+      if (await act?.({ type: "map.setImage", mapId: "bridge", image }))
         notify?.("Karte geladen.");
     } catch (e) {
       notify?.((e as Error).message);
@@ -233,7 +233,9 @@ export function BattleMap({
             compact ? (
               <span
                 key={p.id}
-                className={"map-token static " + p.color}
+                className={
+                  "map-token static " + p.color + (p.hidden ? " concealed" : "")
+                }
                 style={{
                   left: ((p.x + 0.5) / 12) * 100 + "%",
                   top: ((p.y + 0.5) / 10) * 100 + "%",
@@ -252,6 +254,7 @@ export function BattleMap({
                 className={
                   "map-token " +
                   p.color +
+                  (p.hidden ? " concealed" : "") +
                   (selected === p.id ? " selected" : "") +
                   (state.combat.activeId === p.id ? " active-token" : "")
                 }
@@ -259,7 +262,7 @@ export function BattleMap({
                   left: ((p.x + 0.5) / 12) * 100 + "%",
                   top: ((p.y + 0.5) / 10) * 100 + "%",
                 }}
-                title={p.name}
+                title={p.name + (p.hidden ? " (verborgen)" : "")}
                 aria-label={p.name + ", Feld " + (p.x + 1) + "/" + (p.y + 1)}
                 aria-pressed={selected === p.id}
                 onClick={(e) => {
@@ -303,7 +306,6 @@ export function BattleMap({
               ? "Figur gewählt: auf ein Zielfeld klicken oder Pfeiltasten nutzen."
               : "Figur auswählen, dann auf ein Zielfeld klicken. Auch mit Pfeiltasten bewegbar."}
           </span>
-          <span className="badge">Lokale Karte</span>
         </div>
       )}
     </div>

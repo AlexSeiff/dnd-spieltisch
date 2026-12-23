@@ -3,13 +3,13 @@ import type { ActionContext, Actor, GameAction } from "./actions.ts";
 import { applyAction } from "./actions.ts";
 import { diff, join, revert } from "./patch.ts";
 import type { Patch } from "./patch.ts";
-import { validateCampaign } from "./storage.ts";
+import { validateCampaign } from "./validate.ts";
 
 const UNDO_STEPS = 30;
 const TYPING_PAUSE = 3_000;
 const TYPING_MAX = 30_000;
 
-interface Entry {
+export interface Entry {
   id: string;
   actor: Actor;
   patches: Patch[];

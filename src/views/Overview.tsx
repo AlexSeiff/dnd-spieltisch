@@ -20,12 +20,14 @@ export function Overview({
   navigate,
   role,
   ownId,
+  online,
   openCharacter,
 }: {
   state: CampaignState;
   navigate: (view: View) => void;
   role: Role;
   ownId: string;
+  online: boolean;
   openCharacter: (id: string) => void;
 }) {
   const current = state.combat.participants.find(
@@ -210,19 +212,25 @@ export function Overview({
             <span className={"badge " + (state.combat.started ? "green" : "")}>
               {state.combat.started
                 ? "Runde " + state.combat.round
-                : "Vorbereitet"}
+                : role === "gm"
+                  ? "Vorbereitet"
+                  : "Ruhig"}
             </span>
           </div>
           <div className="encounter-title">
             <span className="eyebrow">
               {state.combat.started
                 ? "DAS GEFECHT IST IM GANGE"
-                : "BEREIT FÜR DIE NÄCHSTE BEGEGNUNG"}
+                : role === "gm"
+                  ? "BEREIT FÜR DIE NÄCHSTE BEGEGNUNG"
+                  : "DIE GRUPPE IST UNTERWEGS"}
             </span>
-            <h3>{state.combat.name}</h3>
+            <h3>{state.combat.name || "Kein Kampf im Gange"}</h3>
             <p>
-              {current
-                ? current.name + " ist am Zug."
+              {state.combat.started
+                ? (current?.name || "Der Spielleiter") + " ist am Zug."
+                : role === "player"
+                  ? "Wer weiß, was hinter der nächsten Biegung wartet."
                 : state.combat.participants.filter(
                     (p) => p.kind === "monster" && p.hp > 0,
                   ).length + " Gegner warten auf die Gruppe."}
@@ -347,7 +355,9 @@ export function Overview({
       </div>
       <div className="overview-foot">
         <span className="status-dot" />
-        Dein Spielstand bleibt auf diesem Gerät.
+        {online
+          ? "Ihr spielt gemeinsam an einem Online-Tisch."
+          : "Dein Spielstand bleibt auf diesem Gerät."}
         <button onClick={() => navigate("journal")}>
           Kampagne verwalten
           <ArrowRight size={13} />

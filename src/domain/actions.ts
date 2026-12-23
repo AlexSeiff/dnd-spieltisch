@@ -29,7 +29,8 @@ import {
   isMapImage,
   isParticipant,
   validateCampaign,
-} from "./storage.ts";
+} from "./validate.ts";
+import { VISIBILITY_KEYS } from "./atlas.ts";
 
 /** Who sends an action. The online stage takes this from the login, not from the client. */
 export interface Actor {
@@ -74,9 +75,10 @@ export type GameAction =
       type: "combat.addMonster";
       monster: Pick<
         Combatant,
-        "id" | "name" | "maxHp" | "ac" | "dexterity" | "initiative"
+        "id" | "name" | "maxHp" | "ac" | "dexterity" | "initiative" | "hidden"
       >;
     }
+  | { type: "combat.setHidden"; participantIds: string[]; hidden: boolean }
   | { type: "combat.removeMonster"; participantId: string }
   | { type: "combat.setInitiative"; participantId: string; initiative: number }
   | { type: "combat.adjustHp"; participantId: string; amount: number }
@@ -89,6 +91,7 @@ export type GameAction =
     }
   | { type: "token.move"; participantId: string; x: number; y: number }
   | { type: "map.setImage"; mapId: MapId; image: string | null }
+  | { type: "map.setShown"; key: string; shown: boolean }
   | {
       type: "dice.roll";
       formula: string;
@@ -262,6 +265,7 @@ function removeMonster(state: CampaignState, id: string, ctx: ActionContext) {
       combat,
       target.name + " aus der Begegnung entfernt.",
       ctx,
+      target.hidden ? null : undefined,
     ),
   };
 }
@@ -426,6 +430,9 @@ export function applyAction(
             ? "Runde " + next.round + ": " + target.name + " ist am Zug."
             : "Keine aktiven Kampfteilnehmer vorhanden.",
           ctx,
+          target?.hidden
+            ? "Runde " + next.round + ": Der Spielleiter ist am Zug."
+            : undefined,
         ),
       };
     }
@@ -444,7 +451,8 @@ export function applyAction(
         combat: rollInitiative(state.combat, ctx.die, ctx),
       };
     case "combat.addMonster": {
-      const { id, name, maxHp, ac, dexterity, initiative } = action.monster;
+      const { id, name, maxHp, ac, dexterity, initiative, hidden } =
+        action.monster;
       const monster: Combatant = {
         id,
         name: String(name).trim() || "Monster",
@@ -458,6 +466,7 @@ export function applyAction(
         conditions: [],
         ...freeCell(state.combat.participants, 8, 2),
         color: "red",
+        ...(hidden ? { hidden: true } : {}),
       };
       check(
         isParticipant(monster) &&
@@ -476,11 +485,44 @@ export function applyAction(
           },
           monster.name + " tritt der Begegnung bei.",
           ctx,
+          hidden ? null : undefined,
         ),
       };
     }
     case "combat.removeMonster":
       return removeMonster(state, action.participantId, ctx);
+    case "combat.setHidden": {
+      const { participantIds, hidden } = action;
+      check(Array.isArray(participantIds) && typeof hidden === "boolean");
+      const changed = participantIds
+        .map((id) => findParticipant(state, id))
+        .filter((p) => !!p.hidden !== hidden);
+      check(
+        changed.every((p) => p.kind === "monster"),
+        "Helden lassen sich nicht verbergen.",
+      );
+      if (!changed.length) return state;
+      const combat = {
+        ...state.combat,
+        participants: state.combat.participants.map((p) => {
+          if (!changed.includes(p)) return p;
+          const { hidden: _, ...visible } = p;
+          return hidden ? { ...visible, hidden } : visible;
+        }),
+      };
+      return {
+        ...state,
+        combat:
+          !hidden && combat.started
+            ? appendEvent(
+                combat,
+                changed.map((p) => p.name).join(", ") +
+                  (changed.length > 1 ? " erscheinen." : " erscheint."),
+                ctx,
+              )
+            : combat,
+      };
+    }
     case "combat.setInitiative":
       check(integer(action.initiative, -100, 1000));
       return withParticipant(state, {
@@ -525,6 +567,7 @@ export function applyAction(
           next.combat,
           target.name + ": " + condition + (active ? "." : " endet."),
           ctx,
+          target.hidden ? null : undefined,
         ),
       };
     }
@@ -543,7 +586,19 @@ export function applyAction(
       const images = { ...state.atlas?.images };
       if (image === null) delete images[mapId];
       else images[mapId] = image;
-      return { ...state, atlas: { images } };
+      return { ...state, atlas: { ...state.atlas, images } };
+    }
+    case "map.setShown": {
+      const { key, shown } = action;
+      check(VISIBILITY_KEYS.includes(key) && typeof shown === "boolean");
+      return {
+        ...state,
+        atlas: {
+          images: {},
+          ...state.atlas,
+          shown: { ...state.atlas?.shown, [key]: shown },
+        },
+      };
     }
     case "dice.roll":
       return rollFor(state, action, actor, ctx);

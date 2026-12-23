@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { X, Skull } from "lucide-react";
-import type { InputHTMLAttributes, ReactNode } from "react";
+import type { ChangeEvent, InputHTMLAttributes, ReactNode } from "react";
 import type { Color } from "../domain/types";
 import type { GameAction } from "../domain/actions";
 
@@ -131,8 +131,38 @@ export function timeLabel(iso: string) {
     minute: "2-digit",
   });
 }
-/** Sends an action to the table. Returns false when it was rejected. */
-export type Act = (action: GameAction) => boolean;
+/** Sends an action to the table. Resolves to false when it was rejected. */
+export type Act = (action: GameAction) => Promise<boolean>;
+
+const TYPING_PAUSE = 700;
+/** Text that is sent after a pause instead of per letter. Spread it on an input or textarea. */
+export function useDraftText(
+  value: string,
+  onCommit: (value: string) => Promise<unknown>,
+) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const latest = useRef({ draft, value, onCommit });
+  latest.current = { draft, value, onCommit };
+  const commit = () => {
+    const { draft, value, onCommit } = latest.current;
+    return draft !== null && draft !== value
+      ? onCommit(draft)
+      : Promise.resolve();
+  };
+  useEffect(() => {
+    if (draft === null) return;
+    const timer = window.setTimeout(commit, TYPING_PAUSE);
+    return () => window.clearTimeout(timer);
+  }, [draft]);
+  // Leaving the page before the pause must not lose the last words.
+  useEffect(() => () => void commit(), []);
+  return {
+    value: draft ?? value,
+    onChange: (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+      setDraft(e.target.value),
+    onBlur: () => void commit().then(() => setDraft(null)),
+  };
+}
 
 /** A number that takes effect when typing is done, so "-1" or an empty field never slips through. */
 export function NumberInput({

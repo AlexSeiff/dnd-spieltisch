@@ -15,4 +15,6 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      - run: npm run build:online
+      - run: npm run test:online
       - run: npm run build

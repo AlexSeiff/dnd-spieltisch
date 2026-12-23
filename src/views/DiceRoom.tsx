@@ -242,7 +242,7 @@ export function DiceRoom({
             <History size={18} />
             Würfelverlauf
           </h2>
-          <span className="muted">Letzte 100 Würfe · lokal gespeichert</span>
+          <span className="muted">Letzte 100 Würfe</span>
         </div>
         {!history.length ? (
           <Empty>

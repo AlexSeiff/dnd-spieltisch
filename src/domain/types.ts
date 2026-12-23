@@ -58,6 +58,15 @@ export interface Combatant {
   x: number;
   y: number;
   color: Color;
+  /** Known to the GM only. */
+  hidden?: boolean;
+}
+export interface CombatEvent {
+  id: string;
+  text: string;
+  time: string;
+  /** What players read instead of `text`; null keeps the event from them. */
+  publicText?: string | null;
 }
 export interface Combat {
   name: string;
@@ -65,7 +74,7 @@ export interface Combat {
   activeId: string | null;
   started: boolean;
   participants: Combatant[];
-  events: { id: string; text: string; time: string }[];
+  events: CombatEvent[];
 }
 export interface DiceResult {
   id: string;
@@ -91,7 +100,11 @@ export interface CampaignState {
   combat: Combat;
   rolls: DiceResult[];
   map: { image: string | null };
-  atlas?: { images: Partial<Record<MapId, string>> };
+  atlas?: {
+    images: Partial<Record<MapId, string>>;
+    /** What players may see: map ids and "map/place" keys. Defaults in atlas.ts. */
+    shown?: Record<string, boolean>;
+  };
 }
 export const STATS: { key: StatKey; label: string; short: string }[] = [
   { key: "strength", label: "Stärke", short: "STÄ" },
