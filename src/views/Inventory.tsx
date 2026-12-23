@@ -13,10 +13,10 @@ import {
   Trash2,
   Check,
 } from "lucide-react";
-import type { CampaignState, Character, Item, Role } from "../domain/types";
-import { uid, clamp } from "../domain/rules";
-import { Avatar, Modal, Empty } from "../components/ui";
-import type { Change } from "../components/ui";
+import type { CampaignState, Item, Role } from "../domain/types";
+import { uid } from "../domain/rules";
+import { Avatar, Modal, Empty, NumberInput } from "../components/ui";
+import type { Act } from "../components/ui";
 
 const CATEGORIES = [
   "Ausrüstung",
@@ -40,14 +40,14 @@ function ItemIcon({ category }: { category: string }) {
 }
 export function Inventory({
   state,
-  change,
+  act,
   selectedId,
   select,
   role,
   ownId,
 }: {
   state: CampaignState;
-  change: Change;
+  act: Act;
   selectedId: string;
   select: (id: string) => void;
   role: Role;
@@ -61,15 +61,7 @@ export function Inventory({
       ? state.characters.filter((c) => c.id === ownId)
       : state.characters;
   const character = visible.find((c) => c.id === selectedId) || visible[0];
-  const update = (fn: (c: Character) => Character) => {
-    if (character)
-      change((s) => ({
-        ...s,
-        characters: s.characters.map((c) =>
-          c.id === character.id ? fn(c) : c,
-        ),
-      }));
-  };
+  const characterId = character?.id || "";
   const items =
     character?.inventory.filter(
       (i) =>
@@ -140,19 +132,20 @@ export function Inventory({
               </span>
               <div>
                 <label htmlFor="gold">Goldstücke</label>
-                <input
+                <NumberInput
                   id="gold"
                   aria-label="Goldstücke"
-                  type="number"
                   min={0}
                   max={1000000000}
                   step=".01"
                   value={character.gold}
-                  onChange={(e) => {
-                    const value = Number(e.target.value);
-                    if (Number.isFinite(value) && value >= 0 && value <= 1e9)
-                      update((c) => ({ ...c, gold: value }));
-                  }}
+                  onCommit={(gold) =>
+                    act({
+                      type: "character.update",
+                      characterId,
+                      changes: { gold },
+                    })
+                  }
                 />
               </div>
               <small>GM</small>
@@ -243,17 +236,12 @@ export function Inventory({
                         aria-label={item.name + " Anzahl verringern"}
                         disabled={item.quantity === 0}
                         onClick={() =>
-                          update((c) => ({
-                            ...c,
-                            inventory: c.inventory.map((i) =>
-                              i.id === item.id
-                                ? {
-                                    ...i,
-                                    quantity: clamp(i.quantity - 1, 0, 10000),
-                                  }
-                                : i,
-                            ),
-                          }))
+                          act({
+                            type: "item.adjustQuantity",
+                            characterId,
+                            itemId: item.id,
+                            delta: -1,
+                          })
                         }
                       >
                         <Minus size={14} />
@@ -264,17 +252,12 @@ export function Inventory({
                         aria-label={item.name + " Anzahl erhöhen"}
                         disabled={item.quantity >= 10000}
                         onClick={() =>
-                          update((c) => ({
-                            ...c,
-                            inventory: c.inventory.map((i) =>
-                              i.id === item.id
-                                ? {
-                                    ...i,
-                                    quantity: clamp(i.quantity + 1, 0, 10000),
-                                  }
-                                : i,
-                            ),
-                          }))
+                          act({
+                            type: "item.adjustQuantity",
+                            characterId,
+                            itemId: item.id,
+                            delta: 1,
+                          })
                         }
                       >
                         <Plus size={14} />
@@ -291,14 +274,12 @@ export function Inventory({
                       }
                       aria-pressed={item.equipped}
                       onClick={() =>
-                        update((c) => ({
-                          ...c,
-                          inventory: c.inventory.map((i) =>
-                            i.id === item.id
-                              ? { ...i, equipped: !i.equipped }
-                              : i,
-                          ),
-                        }))
+                        act({
+                          type: "item.setEquipped",
+                          characterId,
+                          itemId: item.id,
+                          equipped: !item.equipped,
+                        })
                       }
                     >
                       <Check size={18} />
@@ -308,12 +289,7 @@ export function Inventory({
                       title="Gegenstand entfernen"
                       aria-label={item.name + " entfernen"}
                       onClick={() =>
-                        update((c) => ({
-                          ...c,
-                          inventory: c.inventory.filter(
-                            (i) => i.id !== item.id,
-                          ),
-                        }))
+                        act({ type: "item.remove", characterId, itemId: item.id })
                       }
                     >
                       <Trash2 size={16} />
@@ -342,19 +318,10 @@ export function Inventory({
           onClose={() => setDraft(null)}
         >
           <form
-            onSubmit={(e) => {
+            onSubmit={async (e) => {
               e.preventDefault();
-              const item = {
-                ...draft,
-                name: draft.name.trim() || "Gegenstand",
-              };
-              update((c) => ({
-                ...c,
-                inventory: c.inventory.some((i) => i.id === item.id)
-                  ? c.inventory.map((i) => (i.id === item.id ? item : i))
-                  : [...c.inventory, item],
-              }));
-              setDraft(null);
+              if (await act({ type: "item.save", characterId, item: draft }))
+                setDraft(null);
             }}
           >
             <label className="field">

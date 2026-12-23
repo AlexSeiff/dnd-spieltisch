@@ -12,7 +12,7 @@ import {
   rollInitiative,
 } from "../src/domain/rules.ts";
 import { initialState } from "../src/domain/seed.ts";
-import { parseCampaign } from "../src/domain/storage.ts";
+import { parseCampaign } from "../src/domain/validate.ts";
 
 test("Attributsmodifikatoren und Übungsbonus an Stufengrenzen", () => {
   assert.equal(modifier(9), -1);

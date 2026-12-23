@@ -705,7 +705,7 @@ main:focus {
 .party-row:last-child {
   border-bottom: 0;
 }
-.party-row:hover .party-info strong {
+.party-row:enabled:hover .party-info strong {
   color: var(--green);
 }
 .party-info {
@@ -3665,4 +3665,57 @@ main:focus {
     transition: none !important;
     scroll-behavior: auto !important;
   }
+}
+.online-section {
+  display: grid;
+  gap: 12px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.online-section + .online-section {
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid #34433b;
+}
+.online-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.online-row > span:not(.avatar) {
+  flex: 1;
+  min-width: 0;
+}
+.online-row strong,
+.online-row small {
+  display: block;
+}
+.online-row small {
+  color: #9aa79d;
+}
+.online-row small.is-present {
+  color: var(--green);
+}
+.online-error {
+  color: #e1b8a5;
+}
+.online-wait {
+  min-height: 100vh;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 18px;
+  padding: 24px;
+  text-align: center;
+}
+.table-button {
+  gap: 7px;
+}
+.concealed {
+  opacity: 0.5;
+}
+/* Other heroes are visible to a player, just not to be opened. */
+.party-row:disabled {
+  opacity: 1;
+  cursor: default;
 }

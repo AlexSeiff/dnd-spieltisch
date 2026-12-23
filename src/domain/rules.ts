@@ -138,39 +138,96 @@ export function nextTurn(combat: Combat): Combat {
 }
 
 /** Initiative is rolled once per combat: d20 + DEX modifier for every participant. */
-export function rollInitiative(combat: Combat, die = secureDie): Combat {
+export function rollInitiative(
+  combat: Combat,
+  die = secureDie,
+  stamp = newStamp(),
+): Combat {
   if (combat.started) return combat;
   const rolled = combat.participants.map((p) => ({
     ...p,
     initiative: die(20) + modifier(p.dexterity),
   }));
+  const summary = (list: Combatant[]) =>
+    "Initiative gewürfelt: " +
+    orderParticipants(list)
+      .map((p) => p.name + " " + p.initiative)
+      .join(", ") +
+    ".";
+  const visible = rolled.filter((p) => !p.hidden);
   return appendEvent(
     { ...combat, participants: rolled },
-    "Initiative gewürfelt: " +
-      orderParticipants(rolled)
-        .map((p) => p.name + " " + p.initiative)
-        .join(", ") +
-      ".",
+    summary(rolled),
+    stamp,
+    visible.length === rolled.length ? undefined : summary(visible),
   );
 }
 
-export function appendEvent(combat: Combat, text: string): Combat {
+export const MAX_EVENT_TEXT = 1000;
+export interface Stamp {
+  id: string;
+  time: string;
+}
+const newStamp = (): Stamp => ({ id: uid(), time: timestamp() });
+export const shortenEvent = (text: string) =>
+  text.length > MAX_EVENT_TEXT ? text.slice(0, MAX_EVENT_TEXT - 1) + "…" : text;
+
+export function appendEvent(
+  combat: Combat,
+  text: string,
+  stamp = newStamp(),
+  publicText?: string | null,
+): Combat {
   return {
     ...combat,
-    events: [{ id: uid(), text, time: timestamp() }, ...combat.events].slice(
-      0,
-      150,
-    ),
+    events: [
+      {
+        id: stamp.id,
+        text: shortenEvent(text),
+        time: stamp.time,
+        ...(publicText === undefined
+          ? {}
+          : { publicText: publicText && shortenEvent(publicText) }),
+      },
+      ...combat.events,
+    ].slice(0, 150),
   };
+}
+
+export const MAP_COLUMNS = 12;
+export const MAP_ROWS = 10;
+/** Nearest cell without a visible token, so new tokens never hide each other. */
+export function freeCell(
+  participants: Combatant[],
+  x: number,
+  y: number,
+): { x: number; y: number } {
+  const taken = new Set(
+    participants
+      .filter((p) => p.kind === "hero" || p.hp > 0)
+      .map((p) => p.x + "/" + p.y),
+  );
+  let best = { x, y },
+    distance = Infinity;
+  for (let cy = 0; cy < MAP_ROWS; cy++)
+    for (let cx = 0; cx < MAP_COLUMNS; cx++) {
+      const d = Math.hypot(cx - x, cy - y);
+      if (d < distance && !taken.has(cx + "/" + cy)) {
+        best = { x: cx, y: cy };
+        distance = d;
+      }
+    }
+  return best;
 }
 
 export function adjustParticipantHp(
   state: CampaignState,
   id: string,
   amount: number,
+  stamp = newStamp(),
 ): CampaignState {
   const target = state.combat.participants.find((p) => p.id === id);
-  if (!target) return state;
+  if (!target || !amount) return state;
   const changed = changeHp(target, amount);
   const updated = withHp(target, changed.hp, changed.tempHp);
   return {
@@ -191,6 +248,8 @@ export function adjustParticipantHp(
         (amount < 0
           ? " erleidet " + -amount + " Schaden."
           : " erhält " + amount + " Heilung."),
+      stamp,
+      target.hidden ? null : undefined,
     ),
   };
 }

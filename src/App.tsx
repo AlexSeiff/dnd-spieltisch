@@ -20,9 +20,23 @@ import {
   ArrowUpRight,
 } from "lucide-react";
 import type { CampaignState, DiceResult, Role, View } from "./domain/types";
-import { rollDice, uid, timestamp } from "./domain/rules";
-import { parseCampaign, MAX_IMPORT_SIZE } from "./domain/storage";
-import { useCampaign } from "./hooks/useCampaign";
+import type { GameAction } from "./domain/actions";
+import { parseCampaign, MAX_IMPORT_SIZE } from "./domain/validate";
+import { useLocalTable } from "./hooks/useLocalTable";
+import { useOnlineTable } from "./hooks/useOnlineTable";
+import { usePrefs } from "./hooks/usePrefs";
+import type { Prefs } from "./hooks/usePrefs";
+import type { Session } from "./session";
+import {
+  ONLINE,
+  currentSeat,
+  forgetSeat,
+  leaveSeat,
+  rememberSeat,
+  withPictures,
+} from "./online/seats";
+import type { Seat } from "./online/seats";
+import { OpenTableDialog, TableDialog } from "./components/OnlineDialog";
 import { D20, Modal } from "./components/ui";
 import { DiceTray, ROLL_DURATION } from "./components/DiceTray";
 import { Journal } from "./views/Journal";
@@ -42,13 +56,80 @@ const navigation = [
   { id: "combat" as View, label: "Kampf", icon: Swords },
   { id: "map" as View, label: "Karten", icon: Map },
 ];
+const initialSeat = currentSeat();
+// Another invitation opened in the same tab.
+window.addEventListener("hashchange", () => {
+  if (ONLINE && location.hash.startsWith("#tisch=")) location.reload();
+});
+
 export default function App() {
-  const { state, change, undo, canUndo, replace, error } = useCampaign();
+  return initialSeat ? <OnlineTable seat={initialSeat} /> : <LocalTable />;
+}
+function LocalTable() {
+  const [prefs, setPrefs] = usePrefs();
+  const session = useLocalTable(prefs, setPrefs);
+  return <TableScreen session={session} prefs={prefs} setPrefs={setPrefs} />;
+}
+function OnlineTable({ seat }: { seat: Seat }) {
+  const [prefs, setPrefs] = usePrefs();
+  const { status, session } = useOnlineTable(seat);
+  const name = session?.state.campaign.name,
+    role = session?.actor.role;
+  useEffect(() => {
+    if (name !== undefined && role) rememberSeat({ ...seat, name, role });
+  }, [seat, name, role]);
+  const ended = status === "invalid" || status === "deleted";
+  useEffect(() => {
+    if (ended) forgetSeat(seat.token);
+  }, [seat, ended]);
+  if (session && !ended)
+    return (
+      <TableScreen
+        session={session}
+        seat={seat}
+        prefs={prefs}
+        setPrefs={setPrefs}
+      />
+    );
+  return (
+    <main className="online-wait" role="status">
+      <D20 size={64} />
+      <h1>
+        {status === "deleted"
+          ? "Dieser Tisch wurde aufgelöst"
+          : status === "invalid"
+            ? "Dieser Link gilt nicht mehr"
+            : "Du nimmst am Tisch Platz …"}
+      </h1>
+      {status === "invalid" && (
+        <p>Bitte deinen Spielleiter um einen neuen Einladungslink.</p>
+      )}
+      {status === "lost" && <p>Der Tisch antwortet nicht. Neuer Versuch …</p>}
+      <button className="button subtle" onClick={leaveSeat}>
+        Zum lokalen Spieltisch
+      </button>
+    </main>
+  );
+}
+
+function TableScreen({
+  session,
+  seat,
+  prefs,
+  setPrefs,
+}: {
+  session: Session;
+  seat?: Seat;
+  prefs: Prefs;
+  setPrefs: (changes: Partial<Prefs>) => void;
+}) {
+  const { actor, canUndo, local, online } = session;
+  const { role } = actor;
+  const ownId = local ? local.ownId : actor.characterId || "";
+  const [dialogOpen, setDialogOpen] = useState(false);
   const [view, setView] = useState<View>("overview");
-  const [role, setRole] = useState<Role>("gm");
-  const [selectedId, setSelectedId] = useState(state.characters[0]?.id || "");
-  const [ownSelection, setOwnSelection] = useState(
-    state.characters[0]?.id || "",
+  const [selectedId, setSelectedId] = useState(
+    ownId || session.state.characters[0]?.id || "",
   );
   const [notice, setNotice] = useState("");
   const [pendingRoll, setPendingRoll] = useState<DiceResult | null>(null);
@@ -66,11 +147,14 @@ export default function App() {
   const [importPreview, setImportPreview] = useState<CampaignState | null>(
     null,
   );
+  // A rolled result belongs to the table at once; it stays hidden until the dice have landed.
+  const state = pendingRoll
+    ? {
+        ...session.state,
+        rolls: session.state.rolls.filter((r) => r.id !== pendingRoll.id),
+      }
+    : session.state;
   const importRef = useRef<HTMLInputElement>(null);
-  const ownId =
-    state.characters.find((c) => c.id === ownSelection)?.id ||
-    state.characters[0]?.id ||
-    "";
   const activeLabel =
     navigation.find((n) => n.id === view)?.label || "Sitzungsnotizen";
   useEffect(() => {
@@ -79,54 +163,87 @@ export default function App() {
       return () => window.clearTimeout(timer);
     }
   }, [notice]);
-  const roll: Roll = (formula, label = "", mode = "normal", secret = false) => {
-    if (rollTimer.current !== null) return;
-    try {
-      const result: DiceResult = {
-        ...rollDice(formula, mode),
-        id: uid(),
-        label,
-        secret: role === "gm" && secret,
-        time: timestamp(),
-      };
-      setNotice("");
-      setPendingRoll(result);
-      const duration = window.matchMedia("(prefers-reduced-motion: reduce)")
-        .matches
-        ? 120
-        : ROLL_DURATION;
-      rollTimer.current = window.setTimeout(() => {
-        change((s) => ({ ...s, rolls: [result, ...s.rolls].slice(0, 100) }));
-        setPendingRoll(null);
-        rollTimer.current = null;
-        if (!result.secret || roleRef.current === "gm")
-          setNotice(
-            (label ? label + ": " : "") +
-              result.total +
-              " gewürfelt (" +
-              result.formula +
-              ").",
-          );
-      }, duration);
-    } catch (e) {
-      setNotice(
-        e instanceof Error
-          ? e.message
-          : "Der Wurf konnte nicht ausgeführt werden.",
-      );
+  // Everybody hears about the rolls of the others.
+  const newest = session.state.rolls[0];
+  const seenRoll = useRef(newest?.id);
+  useEffect(() => {
+    if (!newest || newest.id === seenRoll.current) return;
+    seenRoll.current = newest.id;
+    if (Date.now() - Date.parse(newest.time) > 30_000) return;
+    const name = newest.by?.name || "Jemand",
+      // Rolls from the sheet already start with the hero's name.
+      what = newest.label.replace(name + " · ", "") || newest.formula;
+    setNotice(name + " würfelt " + newest.total + " (" + what + ").");
+  }, [newest]);
+  const rolling = useRef(false);
+  const roll: Roll = async (
+    formula,
+    label = "",
+    mode = "normal",
+    secret = false,
+  ) => {
+    if (rolling.current) return;
+    rolling.current = true;
+    const reply = await session.perform({
+      type: "dice.roll",
+      formula,
+      label,
+      mode,
+      secret: role === "gm" && secret,
+    });
+    if (!reply.ok || !reply.roll) {
+      rolling.current = false;
+      if (!reply.ok) setNotice(reply.error);
+      return;
     }
+    const result = reply.roll;
+    seenRoll.current = result.id;
+    setNotice("");
+    setPendingRoll(result);
+    const duration = window.matchMedia("(prefers-reduced-motion: reduce)")
+      .matches
+      ? 120
+      : ROLL_DURATION;
+    rollTimer.current = window.setTimeout(() => {
+      setPendingRoll(null);
+      rollTimer.current = null;
+      rolling.current = false;
+      if (!result.secret || roleRef.current === "gm")
+        setNotice(
+          (label ? label + ": " : "") +
+            result.total +
+            " gewürfelt (" +
+            result.formula +
+            ").",
+        );
+    }, duration);
   };
-  function exportCampaign() {
+  async function act(action: GameAction) {
+    const reply = await session.perform(action);
+    if (!reply.ok) setNotice(reply.error);
+    return reply.ok;
+  }
+  function download(content: string, name: string) {
     const url = URL.createObjectURL(
-      new Blob([JSON.stringify(state, null, 2)], { type: "application/json" }),
+      new Blob([content], { type: "application/json" }),
     );
     const link = document.createElement("a");
     link.href = url;
     link.download =
-      "wuerfelwerk-" + new Date().toISOString().slice(0, 10) + ".json";
+      name + "-" + new Date().toISOString().slice(0, 10) + ".json";
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setNotice("Spielstand als JSON exportiert.");
+  }
+  async function exportCampaign() {
+    try {
+      const full = await withPictures(session.state);
+      download(JSON.stringify(full, null, 2), "wuerfelwerk");
+      setNotice("Spielstand als JSON exportiert.");
+      return true;
+    } catch (e) {
+      setNotice((e as Error).message);
+      return false;
+    }
   }
   async function importCampaign(file?: File) {
     if (!file) return;
@@ -149,16 +266,11 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: "instant" });
   }
   function navigateFromOverview(next: View) {
-    if (next === "map")
-      change((s) => ({
-        ...s,
-        atlas: { activeMapId: "bridge", images: s.atlas?.images || {} },
-      }));
+    if (next === "map") setPrefs({ mapId: "bridge" });
     navigate(next);
   }
   function openCharacter(id: string) {
     setSelectedId(id);
-    if (role === "player") setOwnSelection(id);
     navigate("characters");
   }
   return (
@@ -223,7 +335,7 @@ export default function App() {
             <Laptop size={17} />
             <div>
               <strong>Euer Tisch. Eure Geschichte.</strong>
-              <span>Lokaler Prototyp · v0.1</span>
+              <span>{online ? "Online-Tisch" : "Lokaler Spieltisch"} · v0.2</span>
             </div>
           </div>
           <div className="sidebar-signature">MIT FANTASIE GESPIELT.</div>
@@ -237,32 +349,79 @@ export default function App() {
             <strong>{activeLabel}</strong>
           </div>
           <div className="topbar-actions">
-            <span className={"saved-indicator" + (error ? " save-error" : "")}>
-              {error ? <AlertCircle size={14} /> : <Check size={14} />}
-              <span>{error ? "Speicherhinweis" : "Lokal gespeichert"}</span>
-            </span>
-            <div className="topbar-divider" />
-            <label className="role-select">
-              <ShieldCheck size={16} />
-              <select
-                aria-label="Ansicht wählen"
-                value={role}
-                onChange={(e) => {
-                  setRole(e.target.value as Role);
-                  setNotice("");
-                }}
+            {online ? (
+              <button
+                className={
+                  "button subtle small-button table-button" +
+                  (online.connected ? "" : " save-error")
+                }
+                onClick={() => setDialogOpen(true)}
               >
-                <option value="gm">Spielleiter</option>
-                <option value="player">Spieler</option>
-              </select>
-            </label>
-            {role === "player" && (
+                {online.connected ? (
+                  <Users size={15} />
+                ) : (
+                  <AlertCircle size={15} />
+                )}
+                {online.connected
+                  ? online.present.length + " am Tisch"
+                  : "Verbinde …"}
+              </button>
+            ) : (
+              <span
+                className={
+                  "saved-indicator" + (local?.saveError ? " save-error" : "")
+                }
+              >
+                {local?.saveError ? (
+                  <AlertCircle size={14} />
+                ) : (
+                  <Check size={14} />
+                )}
+                <span>
+                  {local?.saveError ? "Speicherhinweis" : "Lokal gespeichert"}
+                </span>
+              </span>
+            )}
+            {local && ONLINE && (
+              <button
+                className="button subtle small-button table-button"
+                onClick={() => setDialogOpen(true)}
+              >
+                <Users size={15} />
+                Online spielen
+              </button>
+            )}
+            <div className="topbar-divider" />
+            {local ? (
+              <label className="role-select">
+                <ShieldCheck size={16} />
+                <select
+                  aria-label="Ansicht wählen"
+                  value={role}
+                  onChange={(e) => {
+                    local.setRole(e.target.value as Role);
+                    setNotice("");
+                  }}
+                >
+                  <option value="gm">Spielleiter</option>
+                  <option value="player">Spieler</option>
+                </select>
+              </label>
+            ) : (
+              <span className="role-select">
+                <ShieldCheck size={16} />
+                {role === "gm"
+                  ? "Spielleiter"
+                  : state.characters.find((c) => c.id === ownId)?.name}
+              </span>
+            )}
+            {local && role === "player" && (
               <select
                 className="own-character-select"
                 aria-label="Eigenen Charakter wählen"
                 value={ownId}
                 onChange={(e) => {
-                  setOwnSelection(e.target.value);
+                  local.setOwnId(e.target.value);
                   setSelectedId(e.target.value);
                 }}
               >
@@ -278,23 +437,27 @@ export default function App() {
               disabled={!canUndo || !!pendingRoll}
               title="Letzte Änderung rückgängig machen"
               aria-label="Letzte Änderung rückgängig machen"
-              onClick={() => {
-                undo();
-                setNotice("Letzte Änderung zurückgenommen.");
+              onClick={async () => {
+                const reply = await session.undo();
+                setNotice(
+                  reply.ok ? "Letzte Änderung zurückgenommen." : reply.error,
+                );
               }}
             >
               <Undo2 size={18} />
             </button>
             {role === "gm" && (
               <>
-                <button
-                  className="icon-button"
-                  aria-label="Spielstand importieren"
-                  title="Spielstand importieren"
-                  onClick={() => importRef.current?.click()}
-                >
-                  <Upload size={18} />
-                </button>
+                {local && (
+                  <button
+                    className="icon-button"
+                    aria-label="Spielstand importieren"
+                    title="Spielstand importieren"
+                    onClick={() => importRef.current?.click()}
+                  >
+                    <Upload size={18} />
+                  </button>
+                )}
                 <button
                   className="button subtle small-button export-button"
                   aria-label="Spielstand exportieren"
@@ -309,10 +472,40 @@ export default function App() {
           </div>
         </header>
         <main id="main-content" tabIndex={-1}>
-          {error && (
+          {online && !online.connected && (
             <div className="error-banner" role="alert">
               <AlertCircle size={19} />
-              <span>{error}</span>
+              <span>
+                Verbindung unterbrochen. Du siehst den letzten bekannten Stand,
+                bis der Tisch wieder antwortet.
+              </span>
+            </div>
+          )}
+          {local?.damaged && (
+            <div className="error-banner" role="alert">
+              <AlertCircle size={19} />
+              <span>
+                Ein gespeicherter Spielstand konnte nicht gelesen werden. Lade
+                ihn als Datei herunter, bevor du ihn verwirfst.
+              </span>
+              <button
+                className="button subtle small-button"
+                onClick={() => download(local.damaged!, "wuerfelwerk-beschaedigt")}
+              >
+                Herunterladen
+              </button>
+              <button
+                className="button ghost small-button"
+                onClick={local.discardDamaged}
+              >
+                Verwerfen
+              </button>
+            </div>
+          )}
+          {local?.saveError && (
+            <div className="error-banner" role="alert">
+              <AlertCircle size={19} />
+              <span>{local.saveError}</span>
               <button
                 className="button subtle small-button"
                 onClick={exportCampaign}
@@ -321,11 +514,10 @@ export default function App() {
               </button>
             </div>
           )}
-          {role === "player" && (
+          {local && role === "player" && (
             <div className="role-preview">
               <ShieldCheck size={14} />
-              Lokale Spieleransicht · Rollen dienen hier zur Vorschau.
-              Online-Zugriffsrechte folgen später.
+              Vorschau: So sieht ein Spieler euren Tisch.
             </div>
           )}
           {view === "overview" && (
@@ -333,13 +525,15 @@ export default function App() {
               state={state}
               navigate={navigateFromOverview}
               role={role}
+              ownId={ownId}
+              online={!!online}
               openCharacter={openCharacter}
             />
           )}
           {view === "characters" && (
             <Characters
               state={state}
-              change={change}
+              act={act}
               selectedId={selectedId}
               select={setSelectedId}
               role={role}
@@ -358,7 +552,7 @@ export default function App() {
           {view === "inventory" && (
             <Inventory
               state={state}
-              change={change}
+              act={act}
               selectedId={selectedId}
               select={setSelectedId}
               role={role}
@@ -368,7 +562,7 @@ export default function App() {
           {view === "combat" && (
             <CombatView
               state={state}
-              change={change}
+              act={act}
               role={role}
               ownId={ownId}
             />
@@ -376,17 +570,22 @@ export default function App() {
           {view === "map" && (
             <Atlas
               state={state}
-              change={change}
+              act={act}
               role={role}
               ownId={ownId}
               notify={setNotice}
+              activeId={prefs.mapId}
+              open={(mapId) => setPrefs({ mapId })}
+              battleGrid={prefs.battleGrid}
+              setBattleGrid={(battleGrid) => setPrefs({ battleGrid })}
             />
           )}
           {view === "journal" && (
             <Journal
               state={state}
-              change={change}
+              act={act}
               role={role}
+              online={!!online}
               exportCampaign={exportCampaign}
               openImport={() => importRef.current?.click()}
             />
@@ -399,7 +598,7 @@ export default function App() {
           </span>
           <span>Weniger verwalten. Mehr Abenteuer.</span>
           <button onClick={() => navigate("journal")}>
-            Lokaler Spielstand
+            {online ? "Sitzungsnotizen" : "Lokaler Spielstand"}
             <ArrowUpRight size={13} />
           </button>
         </footer>
@@ -433,6 +632,21 @@ export default function App() {
           </button>
         </div>
       )}
+      {dialogOpen &&
+        (seat ? (
+          <TableDialog
+            session={session}
+            seat={seat}
+            onClose={() => setDialogOpen(false)}
+            notify={setNotice}
+            exportCampaign={exportCampaign}
+          />
+        ) : (
+          <OpenTableDialog
+            session={session}
+            onClose={() => setDialogOpen(false)}
+          />
+        ))}
       {importPreview && (
         <Modal
           title="Spielstand importieren"
@@ -460,8 +674,14 @@ export default function App() {
             </button>
             <button
               className="button primary"
-              onClick={() => {
-                replace(importPreview);
+              onClick={async () => {
+                if (
+                  !(await act({
+                    type: "campaign.replace",
+                    state: importPreview,
+                  }))
+                )
+                  return;
                 setSelectedId(importPreview.characters[0]?.id || "");
                 setImportPreview(null);
                 setNotice("Spielstand erfolgreich importiert.");

@@ -11,22 +11,17 @@ import {
 } from "lucide-react";
 import type { CampaignState, Character, Role } from "../domain/types";
 import { STATS, SKILLS } from "../domain/types";
-import { createCharacter, heroParticipant } from "../domain/seed";
-import {
-  modifier,
-  signed,
-  proficiency,
-  changeHp,
-  clamp,
-  withHp,
-} from "../domain/rules";
+import type { CharacterChanges } from "../domain/actions";
+import { createCharacter } from "../domain/seed";
+import { modifier, signed, proficiency } from "../domain/rules";
+import { same } from "../domain/patch";
 import { Avatar, HpBar, Modal, Empty } from "../components/ui";
-import type { Change } from "../components/ui";
+import type { Act } from "../components/ui";
 import type { Roll } from "./DiceRoom";
 
 export function Characters({
   state,
-  change,
+  act,
   selectedId,
   select,
   role,
@@ -34,7 +29,7 @@ export function Characters({
   roll,
 }: {
   state: CampaignState;
-  change: Change;
+  act: Act;
   selectedId: string;
   select: (id: string) => void;
   role: Role;
@@ -42,63 +37,36 @@ export function Characters({
   roll: Roll;
 }) {
   const [draft, setDraft] = useState<Character | null>(null);
+  // The sheet as it was when editing began, to send only what was edited.
+  const [original, setOriginal] = useState<Character | null>(null);
+  const edit = (c: Character) => {
+    setOriginal(c);
+    setDraft(structuredClone(c));
+  };
   const visible =
     role === "player"
       ? state.characters.filter((c) => c.id === ownId)
       : state.characters;
   const character = visible.find((c) => c.id === selectedId) || visible[0];
-  function saveCharacter(c: Character) {
-    const updated = {
-      ...c,
-      hp: clamp(c.hp, 0, c.maxHp),
-      name: c.name.trim() || "Neuer Held",
-    };
-    change((s) => ({
-      ...s,
-      characters: s.characters.some((x) => x.id === c.id)
-        ? s.characters.map((x) => (x.id === c.id ? updated : x))
-        : [...s.characters, updated],
-      combat: {
-        ...s.combat,
-        participants: s.characters.some((x) => x.id === c.id)
-          ? s.combat.participants.map((p) =>
-              p.characterId === c.id
-                ? {
-                    ...withHp(p, updated.hp, updated.tempHp),
-                    name: updated.name,
-                    maxHp: updated.maxHp,
-                    ac: updated.ac,
-                    dexterity: updated.stats.dexterity,
-                    color: updated.color,
-                  }
-                : p,
-            )
-          : [
-              ...s.combat.participants,
-              heroParticipant(updated, s.characters.length % 8),
-            ],
-      },
-    }));
-    select(c.id);
+  async function saveCharacter(c: Character) {
+    const { id: characterId, inventory: _, ...fields } = c;
+    const changes = Object.fromEntries(
+      Object.entries(fields).filter(
+        ([key, value]) => !same(value, original?.[key as keyof Character]),
+      ),
+    ) as CharacterChanges;
+    const saved = await act(
+      original
+        ? { type: "character.update", characterId, changes }
+        : { type: "character.create", character: c },
+    );
+    if (!saved) return;
+    select(characterId);
     setDraft(null);
   }
   function hpChange(amount: number) {
-    if (!character) return;
-    const updated = changeHp(character, amount);
-    change((s) => ({
-      ...s,
-      characters: s.characters.map((c) =>
-        c.id === character.id ? updated : c,
-      ),
-      combat: {
-        ...s.combat,
-        participants: s.combat.participants.map((p) =>
-          p.characterId === character.id
-            ? withHp(p, updated.hp, updated.tempHp)
-            : p,
-        ),
-      },
-    }));
+    if (character)
+      act({ type: "character.adjustHp", characterId: character.id, amount });
   }
   return (
     <>
@@ -114,7 +82,10 @@ export function Characters({
           <button
             className="button primary"
             disabled={state.characters.length >= 100}
-            onClick={() => setDraft(createCharacter())}
+            onClick={() => {
+              setOriginal(null);
+              setDraft(createCharacter());
+            }}
           >
             <Plus size={17} />
             Charakter anlegen
@@ -159,7 +130,7 @@ export function Characters({
               </div>
               <button
                 className="button subtle small-button"
-                onClick={() => setDraft(structuredClone(character))}
+                onClick={() => edit(character)}
               >
                 <Pencil size={15} />
                 Bearbeiten
@@ -291,7 +262,7 @@ export function Characters({
                 <button
                   className="icon-button"
                   aria-label="Charakternotizen bearbeiten"
-                  onClick={() => setDraft(structuredClone(character))}
+                  onClick={() => edit(character)}
                 >
                   <Pencil size={16} />
                 </button>
@@ -314,9 +285,7 @@ export function Characters({
       {draft && (
         <Modal
           title={
-            state.characters.some((c) => c.id === draft.id)
-              ? "Charakter bearbeiten"
-              : "Neuer Charakter"
+            original ? "Charakter bearbeiten" : "Neuer Charakter"
           }
           onClose={() => setDraft(null)}
           wide
@@ -324,7 +293,7 @@ export function Characters({
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              saveCharacter(draft);
+              void saveCharacter(draft);
             }}
           >
             <div className="form-grid">

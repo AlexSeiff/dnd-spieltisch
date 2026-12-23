@@ -81,19 +81,27 @@ GitHub Pages liefert statische Dateien aus. Gemeinsame Live-Runden und geschütz
 
 **Abnahme:** Mindestens zwei Charaktere und drei Monster in einer Begegnung verwalten, Initiative würfeln, Züge wechseln, Schaden/Zustände ändern, Änderungen rückgängig machen, Browser neu laden und den Spielstand fortsetzen. Export und Import stellen den Stand wieder her.
 
-## Etappe 2 – gemeinsame Online-Runde
+## Fundament für die Online-Runde (umgesetzt)
 
-- Anmeldung, Einladungen und Kampagnenmitgliedschaften.
-- Serverseitige Rollen und Eigentumsberechtigungen.
-- Synchronisierte Charakterwerte, Würfel und Kampfereignisse.
-- Serverseitige Würfe, Konfliktbehandlung, Wiederverbindung und Backups.
-- Geheime Daten getrennt speichern und nur berechtigte Informationen ausliefern.
+- Jede Änderung ist eine Spielaktion mit Absender (`src/domain/actions.ts`): reines JSON, mit Berechtigungs- und Wertprüfung. Ein Server kann dieselbe Funktion verwenden und Kennung, Zeit und Würfel selbst vorgeben.
+- Rückgängig gilt je Teilnehmer und überschreibt keine zwischenzeitlichen Änderungen anderer. Würfe sind endgültig.
+- Persönliche Einstellungen (Rolle, eigener Charakter, geöffnete Karte, Raster) sind vom gemeinsamen Spielstand getrennt.
+
+## Etappe 2 – gemeinsame Online-Runde (umgesetzt)
+
+- Cloudflare Worker mit einem Durable Object je Tisch, Laufzeit und Speicher in der EU.
+- Einladungslink je Held statt Anmeldung; feste Rollen, Links erneuerbar.
+- Server prüft Aktionen, würfelt, speichert und schickt jedem nur seine Sicht.
+- Verborgene Gegner, Karten und Orte mit Freigabe durch den Spielleiter.
+- Wiederverbindung, Anwesenheit, Wurfmeldungen für alle.
+
+**Abnahme:** Ein SL und drei Spieler spielen einen Kampf, einer verbindet sich neu, niemand erhält Geheimes. Automatisch geprüft in `tests/online/table.test.ts`.
 
 ## Etappe 3 – Karten und Vorbereitung
 
 - Mehrere Karten/Begegnungen, dauerhafte Uploads und Figurenbibliothek.
 - Drag-and-drop, Rastergröße, Zoom und Entfernungsmessung.
-- Verborgene Gegner und manuelle Sichtfreigabe.
+- Verborgene Kartenbereiche (Nebel).
 - Begegnungen wiederverwenden und Beute verteilen.
 
 ## Etappe 4 – Komfort
@@ -131,4 +139,4 @@ Dynamische Beleuchtung, vollständige Regelautomatisierung und umfassender Regel
 
 Die ursprünglich später geplanten räumlichen Würfel sind jetzt als Canvas-Darstellung mit korrespondierenden Ergebnisflächen vorhanden. Charakterbögen verwenden eine Pergamentgestaltung; SL- und Charakternotizen eine lokal verfügbare Handschrift und Papiergestaltung.
 
-Der Atlas ergänzt Weltkarte, Stadtplan und Dungeon zur bestehenden Kampfkarte. Ortsbeschreibungen, Querverknüpfungen, Zoom, Mausverschiebung, optionales Raster und eigene Kartenbilder sind vorhanden. Kartenauswahl und Bilder werden im abwärtskompatibel ergänzten Datenmodell exportiert. Frei platzierbare eigene Orte, mehrere eigene Karten je Kategorie, Begegnungen auf beliebigen Karten und Sichtfreigabe bleiben weitere Etappen.
+Der Atlas ergänzt Weltkarte, Stadtplan und Dungeon zur bestehenden Kampfkarte. Ortsbeschreibungen, Querverknüpfungen, Zoom, Mausverschiebung, optionales Raster und eigene Kartenbilder sind vorhanden. Eigene Bilder werden im abwärtskompatibel ergänzten Datenmodell exportiert. Frei platzierbare eigene Orte, mehrere eigene Karten je Kategorie, Begegnungen auf beliebigen Karten und Sichtfreigabe bleiben weitere Etappen.

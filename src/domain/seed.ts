@@ -27,7 +27,7 @@ export function createCharacter(id: string = crypto.randomUUID()): Character {
     color: "sage",
   };
 }
-export function heroParticipant(c: Character, i = 0): Combatant {
+export function heroParticipant(c: Character, cell = { x: 3, y: 7 }): Combatant {
   return {
     id: "hero-" + c.id,
     characterId: c.id,
@@ -40,8 +40,7 @@ export function heroParticipant(c: Character, i = 0): Combatant {
     initiative: 10,
     dexterity: c.stats.dexterity,
     conditions: [],
-    x: 3 + i,
-    y: 7,
+    ...cell,
     color: c.color,
   };
 }
@@ -192,7 +191,7 @@ export function initialState(): CampaignState {
     },
   ];
   const participants: Combatant[] = characters.map((c, i) => ({
-    ...heroParticipant(c, i),
+    ...heroParticipant(c, { x: 3 + i, y: 7 }),
     initiative: [18, 12, 15][i],
   }));
   for (let i = 0; i < 3; i++)
@@ -210,6 +209,7 @@ export function initialState(): CampaignState {
       x: 7 + i,
       y: 3 + (i % 2),
       color: "red",
+      hidden: true,
     });
   return {
     schemaVersion: 1,
@@ -230,6 +230,6 @@ export function initialState(): CampaignState {
       events: [],
     },
     rolls: [],
-    map: { image: null, grid: true },
+    map: { image: null },
   };
 }

@@ -1,4 +1,4 @@
-import type { MapId } from "./types.ts";
+import type { CampaignState, MapId } from "./types.ts";
 export interface MapPlace {
   id: string;
   name: string;
@@ -7,6 +7,8 @@ export interface MapPlace {
   y: number;
   description: string;
   destination?: MapId;
+  /** Players see it only after the GM has revealed it. */
+  secret?: boolean;
 }
 export interface AtlasMap {
   id: MapId;
@@ -15,6 +17,7 @@ export interface AtlasMap {
   subtitle: string;
   scale: string;
   places: MapPlace[];
+  secret?: boolean;
 }
 export const ATLAS_MAPS: AtlasMap[] = [
   {
@@ -36,6 +39,7 @@ export const ATLAS_MAPS: AtlasMap[] = [
       },
       {
         id: "wacht",
+        secret: true,
         name: "Die vergessene Wacht",
         kind: "Ruine",
         x: 62,
@@ -46,6 +50,7 @@ export const ATLAS_MAPS: AtlasMap[] = [
       },
       {
         id: "bridge",
+        secret: true,
         name: "Die alte Brücke",
         kind: "Begegnung",
         x: 55,
@@ -131,6 +136,7 @@ export const ATLAS_MAPS: AtlasMap[] = [
   },
   {
     id: "dungeon",
+    secret: true,
     title: "Unter der alten Wacht",
     category: "Dungeon",
     subtitle: "Eine Krypta mit fünf erkundbaren Orten",
@@ -138,6 +144,7 @@ export const ATLAS_MAPS: AtlasMap[] = [
     places: [
       {
         id: "entry",
+        secret: true,
         name: "Die Treppe",
         kind: "Eingang",
         x: 18,
@@ -147,6 +154,7 @@ export const ATLAS_MAPS: AtlasMap[] = [
       },
       {
         id: "guard",
+        secret: true,
         name: "Die Wachstube",
         kind: "Raum",
         x: 24,
@@ -156,6 +164,7 @@ export const ATLAS_MAPS: AtlasMap[] = [
       },
       {
         id: "archive",
+        secret: true,
         name: "Das verlorene Archiv",
         kind: "Raum",
         x: 52,
@@ -165,6 +174,7 @@ export const ATLAS_MAPS: AtlasMap[] = [
       },
       {
         id: "crypt",
+        secret: true,
         name: "Die Krypta",
         kind: "Halle",
         x: 72,
@@ -174,6 +184,7 @@ export const ATLAS_MAPS: AtlasMap[] = [
       },
       {
         id: "vault",
+        secret: true,
         name: "Die versiegelte Kammer",
         kind: "Kammer",
         x: 79,
@@ -193,3 +204,19 @@ export const ATLAS_MAPS: AtlasMap[] = [
   },
 ];
 export const atlasMap = (id: MapId) => ATLAS_MAPS.find((m) => m.id === id)!;
+
+export const placeKey = (mapId: MapId, placeId: string) =>
+  mapId + "/" + placeId;
+export const VISIBILITY_KEYS = ATLAS_MAPS.flatMap((m) => [
+  m.id as string,
+  ...m.places.map((p) => placeKey(m.id, p.id)),
+]);
+const SECRET_KEYS = new Set(
+  ATLAS_MAPS.flatMap((m) => [
+    ...(m.secret ? [m.id as string] : []),
+    ...m.places.filter((p) => p.secret).map((p) => placeKey(m.id, p.id)),
+  ]),
+);
+/** Whether players may see a map ("dungeon") or a place on it ("dungeon/vault"). */
+export const isShown = (state: Pick<CampaignState, "atlas">, key: string) =>
+  state.atlas?.shown?.[key] ?? !SECRET_KEYS.has(key);

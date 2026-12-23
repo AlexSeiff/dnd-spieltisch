@@ -8,7 +8,7 @@ import {
   dot,
 } from "../src/domain/diceGeometry.ts";
 import { initialState } from "../src/domain/seed.ts";
-import { parseCampaign } from "../src/domain/storage.ts";
+import { parseCampaign } from "../src/domain/validate.ts";
 import { ATLAS_MAPS } from "../src/domain/atlas.ts";
 import { MAP_IDS } from "../src/domain/types.ts";
 
@@ -80,10 +80,9 @@ test("Alte Spielstände ohne Atlas bleiben importierbar", () => {
   assert.equal(state.atlas, undefined);
   assert.deepEqual(parseCampaign(JSON.stringify(state)), state);
 });
-test("Atlas, aktive Karte und eigene Bilder überstehen JSON-Export und Import", () => {
+test("Atlas und eigene Bilder überstehen JSON-Export und Import", () => {
   const state = initialState();
   state.atlas = {
-    activeMapId: "city",
     images: {
       world: "data:image/jpeg;base64,AA==",
       city: "data:image/png;base64,AA==",
@@ -91,9 +90,6 @@ test("Atlas, aktive Karte und eigene Bilder überstehen JSON-Export und Import",
   };
   assert.deepEqual(parseCampaign(JSON.stringify(state)), state);
   const invalid = JSON.parse(JSON.stringify(state));
-  invalid.atlas.activeMapId = "unknown";
-  assert.throws(() => parseCampaign(JSON.stringify(invalid)));
-  invalid.atlas.activeMapId = "world";
   invalid.atlas.images.world = "https://example.org/private.png";
   assert.throws(() => parseCampaign(JSON.stringify(invalid)));
   invalid.atlas.images.world = "data:image/jpeg;base64,AA==";

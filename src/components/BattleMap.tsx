@@ -1,9 +1,9 @@
 import { useRef, useState } from "react";
 import { Grid2X2, Upload, RotateCcw, Move, Compass } from "lucide-react";
 import type { CampaignState, Role } from "../domain/types";
-import { clamp } from "../domain/rules";
 import { Avatar } from "./ui";
-import type { Change } from "./ui";
+import type { Act } from "./ui";
+import { readMapImage } from "./mapImage";
 
 function Terrain() {
   return (
@@ -103,51 +103,36 @@ function Terrain() {
 }
 export function BattleMap({
   state,
-  change,
+  act,
   role = "gm",
   ownId,
   compact = false,
   notify,
+  grid = true,
+  setGrid,
 }: {
   state: CampaignState;
-  change?: Change;
+  act?: Act;
   role?: Role;
   ownId?: string;
   compact?: boolean;
   notify?: (message: string) => void;
+  grid?: boolean;
+  setGrid?: (grid: boolean) => void;
 }) {
   const [selected, setSelected] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const moveToken = (id: string, x: number, y: number) =>
-    change?.((s) => ({
-      ...s,
-      combat: {
-        ...s.combat,
-        participants: s.combat.participants.map((p) =>
-          p.id === id ? { ...p, x: clamp(x, 0, 11), y: clamp(y, 0, 9) } : p,
-        ),
-      },
-    }));
+  const moveToken = (participantId: string, x: number, y: number) =>
+    act?.({ type: "token.move", participantId, x, y });
   async function importImage(file?: File) {
     if (!file) return;
-    if (
-      !["image/png", "image/jpeg", "image/webp"].includes(file.type) ||
-      file.size > 2_000_000
-    ) {
-      notify?.("Bitte ein PNG-, JPG- oder WebP-Bild bis 2 MB auswählen.");
-      return;
+    try {
+      const image = await readMapImage(file);
+      if (await act?.({ type: "map.setImage", mapId: "bridge", image }))
+        notify?.("Karte geladen.");
+    } catch (e) {
+      notify?.((e as Error).message);
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      change?.((s) => ({
-        ...s,
-        map: { ...s.map, image: String(reader.result) },
-      }));
-      notify?.("Karte geladen und lokal gespeichert.");
-    };
-    reader.onerror = () =>
-      notify?.("Das Kartenbild konnte nicht gelesen werden.");
-    reader.readAsDataURL(file);
   }
   return (
     <div className={"map-module" + (compact ? " compact" : "")}>
@@ -160,15 +145,10 @@ export function BattleMap({
           <div className="button-group">
             <button
               className={
-                "button small-button " + (state.map.grid ? "subtle" : "ghost")
+                "button small-button " + (grid ? "subtle" : "ghost")
               }
-              aria-pressed={state.map.grid}
-              onClick={() =>
-                change?.((s) => ({
-                  ...s,
-                  map: { ...s.map, grid: !s.map.grid },
-                }))
-              }
+              aria-pressed={grid}
+              onClick={() => setGrid?.(!grid)}
             >
               <Grid2X2 size={16} />
               Raster
@@ -187,10 +167,11 @@ export function BattleMap({
                     className="icon-button"
                     aria-label="Beispielkarte wiederherstellen"
                     onClick={() =>
-                      change?.((s) => ({
-                        ...s,
-                        map: { ...s.map, image: null },
-                      }))
+                      act?.({
+                        type: "map.setImage",
+                        mapId: "bridge",
+                        image: null,
+                      })
                     }
                   >
                     <RotateCcw size={16} />
@@ -214,7 +195,7 @@ export function BattleMap({
       <div
         className={
           "battlefield" +
-          (state.map.grid ? " show-grid" : "") +
+          (grid ? " show-grid" : "") +
           (selected && !compact ? " placing" : "")
         }
         onClick={(e) => {
@@ -252,7 +233,9 @@ export function BattleMap({
             compact ? (
               <span
                 key={p.id}
-                className={"map-token static " + p.color}
+                className={
+                  "map-token static " + p.color + (p.hidden ? " concealed" : "")
+                }
                 style={{
                   left: ((p.x + 0.5) / 12) * 100 + "%",
                   top: ((p.y + 0.5) / 10) * 100 + "%",
@@ -271,6 +254,7 @@ export function BattleMap({
                 className={
                   "map-token " +
                   p.color +
+                  (p.hidden ? " concealed" : "") +
                   (selected === p.id ? " selected" : "") +
                   (state.combat.activeId === p.id ? " active-token" : "")
                 }
@@ -278,7 +262,7 @@ export function BattleMap({
                   left: ((p.x + 0.5) / 12) * 100 + "%",
                   top: ((p.y + 0.5) / 10) * 100 + "%",
                 }}
-                title={p.name}
+                title={p.name + (p.hidden ? " (verborgen)" : "")}
                 aria-label={p.name + ", Feld " + (p.x + 1) + "/" + (p.y + 1)}
                 aria-pressed={selected === p.id}
                 onClick={(e) => {
@@ -322,7 +306,6 @@ export function BattleMap({
               ? "Figur gewählt: auf ein Zielfeld klicken oder Pfeiltasten nutzen."
               : "Figur auswählen, dann auf ein Zielfeld klicken. Auch mit Pfeiltasten bewegbar."}
           </span>
-          <span className="badge">Lokale Karte</span>
         </div>
       )}
     </div>

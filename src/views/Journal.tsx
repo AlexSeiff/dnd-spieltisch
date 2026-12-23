@@ -4,24 +4,38 @@ import {
   Upload,
   FolderHeart,
   Feather,
-  Laptop,
 } from "lucide-react";
 import type { CampaignState, Role } from "../domain/types";
-import type { Change } from "../components/ui";
+import { NumberInput, useDraftText } from "../components/ui";
+import type { Act } from "../components/ui";
 
 export function Journal({
   state,
-  change,
+  act,
   role,
+  online,
   exportCampaign,
   openImport,
 }: {
   state: CampaignState;
-  change: Change;
+  act: Act;
   role: Role;
+  online: boolean;
   exportCampaign: () => void;
   openImport: () => void;
 }) {
+  const name = useDraftText(state.campaign.name, (name) =>
+      act({ type: "campaign.update", changes: { name } }),
+    ),
+    chapter = useDraftText(state.campaign.chapter, (chapter) =>
+      act({ type: "campaign.update", changes: { chapter } }),
+    ),
+    notes = useDraftText(state.campaign.notes, (notes) =>
+      act({ type: "campaign.update", changes: { notes } }),
+    ),
+    encounter = useDraftText(state.combat.name, (name) =>
+      act({ type: "combat.rename", name }),
+    );
   return (
     <>
       <div className="page-heading">
@@ -58,14 +72,7 @@ export function Journal({
                   Kampagnenname
                   <input
                     maxLength={150}
-                    value={state.campaign.name}
-                    onChange={(e) => {
-                      const value = e.target.value;
-                      change((s) => ({
-                        ...s,
-                        campaign: { ...s.campaign, name: value },
-                      }));
-                    }}
+                    {...name}
                   />
                 </label>
                 <div className="form-grid">
@@ -73,35 +80,18 @@ export function Journal({
                     Kapitel
                     <input
                       maxLength={150}
-                      value={state.campaign.chapter}
-                      onChange={(e) => {
-                        const value = e.target.value;
-                        change((s) => ({
-                          ...s,
-                          campaign: { ...s.campaign, chapter: value },
-                        }));
-                      }}
+                      {...chapter}
                     />
                   </label>
                   <label className="field">
                     Sitzung
-                    <input
-                      type="number"
+                    <NumberInput
                       min={1}
                       max={9999}
                       value={state.campaign.session}
-                      onChange={(e) => {
-                        const value = Number(e.target.value);
-                        if (
-                          Number.isInteger(value) &&
-                          value >= 1 &&
-                          value <= 9999
-                        )
-                          change((s) => ({
-                            ...s,
-                            campaign: { ...s.campaign, session: value },
-                          }));
-                      }}
+                      onCommit={(session) =>
+                        act({ type: "campaign.update", changes: { session } })
+                      }
                     />
                   </label>
                 </div>
@@ -109,14 +99,7 @@ export function Journal({
                   Begegnung
                   <input
                     maxLength={150}
-                    value={state.combat.name}
-                    onChange={(e) => {
-                      const value = e.target.value;
-                      change((s) => ({
-                        ...s,
-                        combat: { ...s.combat, name: value },
-                      }));
-                    }}
+                    {...encounter}
                   />
                 </label>
               </div>
@@ -149,14 +132,7 @@ export function Journal({
                   className="notebook-writing"
                   rows={13}
                   maxLength={100000}
-                  value={state.campaign.notes}
-                  onChange={(e) => {
-                    const value = e.target.value;
-                    change((s) => ({
-                      ...s,
-                      campaign: { ...s.campaign, notes: value },
-                    }));
-                  }}
+                  {...notes}
                   placeholder="Liebes Abenteuerbuch, heute …"
                   spellCheck
                   lang="de"
@@ -175,26 +151,21 @@ export function Journal({
               </span>
               <h2>Ein sicherer Platz für eure Geschichte.</h2>
               <p>
-                Dein Spielstand liegt im Browser auf diesem Gerät. Exportiere
-                ihn regelmäßig als Datei, um ihn zu sichern oder auf ein anderes
-                Gerät mitzunehmen.
+                {online
+                  ? "Euer Spielstand liegt auf dem Server. Exportiere ihn regelmäßig als Datei, um ihn zu sichern."
+                  : "Dein Spielstand liegt im Browser auf diesem Gerät. Exportiere ihn regelmäßig als Datei, um ihn zu sichern oder auf ein anderes Gerät mitzunehmen."}
               </p>
               <button className="button primary" onClick={exportCampaign}>
                 <Download size={17} />
                 Spielstand exportieren
               </button>
-              <button className="button subtle" onClick={openImport}>
-                <Upload size={17} />
-                Spielstand importieren
-              </button>
+              {!online && (
+                <button className="button subtle" onClick={openImport}>
+                  <Upload size={17} />
+                  Spielstand importieren
+                </button>
+              )}
             </section>
-            <div className="hint-box">
-              <Laptop size={20} />
-              <p>
-                Notizen werden beim Schreiben lokal gespeichert. Die Handschrift
-                ist auch ohne Internetverbindung verfügbar.
-              </p>
-            </div>
           </aside>
         </div>
       )}
