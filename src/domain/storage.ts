@@ -1,8 +1,10 @@
 import type { CampaignState } from "./types.ts";
 import { initialState } from "./seed.ts";
 import { MAP_IDS } from "./types.ts";
+import { MAX_EVENT_TEXT, shortenEvent } from "./rules.ts";
 
 export const STORAGE_KEY = "wuerfelwerk.campaign.v1";
+export const DAMAGED_KEY = STORAGE_KEY + ".damaged";
 export const MAX_IMPORT_SIZE = 16_000_000;
 type Obj = Record<string, unknown>;
 const object = (x: unknown): x is Obj =>
@@ -30,7 +32,7 @@ const hp = (x: Obj) =>
   num(x.maxHp, 1, 100000) &&
   num(x.hp, 0, x.maxHp as number) &&
   num(x.tempHp, 0, 100000);
-const item = (x: unknown) =>
+export const isItem = (x: unknown) =>
   object(x) &&
   id(x.id) &&
   text(x.name) &&
@@ -39,7 +41,7 @@ const item = (x: unknown) =>
   num(x.weight, 0, 10000, false) &&
   typeof x.equipped === "boolean" &&
   text(x.description, 5000);
-const character = (x: unknown) =>
+export const isCharacter = (x: unknown) =>
   object(x) &&
   id(x.id) &&
   text(x.name) &&
@@ -62,9 +64,9 @@ const character = (x: unknown) =>
     "charisma",
   ].every((k) => num((x.stats as Obj)[k], 1, 30)) &&
   list(x.proficiencies, 30, (p) => text(p)) &&
-  list(x.inventory, 300, item) &&
+  list(x.inventory, 300, isItem) &&
   unique(x.inventory);
-const participant = (x: unknown) =>
+export const isParticipant = (x: unknown) =>
   object(x) &&
   id(x.id) &&
   text(x.name) &&
@@ -81,20 +83,19 @@ const participant = (x: unknown) =>
 const time = (x: unknown) =>
   text(x, 50) && Number.isFinite(Date.parse(x as string));
 const event = (x: unknown) =>
-  object(x) && id(x.id) && text(x.text, 1000) && time(x.time);
-const mapImage = (x: unknown) =>
+  object(x) && id(x.id) && text(x.text, MAX_EVENT_TEXT) && time(x.time);
+export const isMapImage = (x: unknown) =>
   typeof x === "string" &&
   x.length <= 2_800_000 &&
   new RegExp("^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$").test(x);
 const atlas = (x: unknown) =>
   x === undefined ||
   (object(x) &&
-    MAP_IDS.includes(x.activeMapId as import("./types.ts").MapId) &&
     object(x.images) &&
     Object.keys(x.images).length <= 4 &&
     Object.entries(x.images).every(
       ([key, value]) =>
-        MAP_IDS.includes(key as import("./types.ts").MapId) && mapImage(value),
+        MAP_IDS.includes(key as import("./types.ts").MapId) && isMapImage(value),
     ));
 const roll = (x: unknown) =>
   object(x) &&
@@ -107,7 +108,12 @@ const roll = (x: unknown) =>
   num(x.sides, 2, 1000) &&
   text(x.label) &&
   typeof x.secret === "boolean" &&
-  time(x.time);
+  time(x.time) &&
+  (x.by === undefined ||
+    (object(x.by) &&
+      ["gm", "player"].includes(x.by.role as string) &&
+      (x.by.characterId === null || id(x.by.characterId)) &&
+      text(x.by.name)));
 
 export function parseCampaign(raw: string): CampaignState {
   if (raw.length > MAX_IMPORT_SIZE)
@@ -118,6 +124,30 @@ export function parseCampaign(raw: string): CampaignState {
   } catch {
     throw new Error("Die Datei enthält kein gültiges JSON.");
   }
+  return validateCampaign(upgrade(x));
+}
+
+/** Brings older version 1 saves into today's shape. Leaves unknown input alone. */
+function upgrade(x: unknown): unknown {
+  if (!object(x)) return x;
+  const next: Obj = { ...x };
+  // Map selection and grid used to be shared; they are personal settings now.
+  if (object(x.map)) next.map = { image: x.map.image };
+  if (object(x.atlas)) next.atlas = { images: x.atlas.images };
+  // Earlier versions could write initiative events longer than the limit.
+  if (object(x.combat) && Array.isArray(x.combat.events))
+    next.combat = {
+      ...x.combat,
+      events: x.combat.events.map((e) =>
+        object(e) && typeof e.text === "string"
+          ? { ...e, text: shortenEvent(e.text) }
+          : e,
+      ),
+    };
+  return next;
+}
+
+export function validateCampaign(x: unknown): CampaignState {
   if (!object(x) || x.schemaVersion !== 1)
     throw new Error(
       "Dieses Spielstandformat wird nicht unterstützt (erwartet: Version 1).",
@@ -131,13 +161,13 @@ export function parseCampaign(raw: string): CampaignState {
     text(c.chapter) &&
     num(c.session, 1, 9999) &&
     text(c.notes, 100000) &&
-    list(x.characters, 100, character) &&
+    list(x.characters, 100, isCharacter) &&
     unique(x.characters) &&
     object(b) &&
     text(b.name) &&
     num(b.round, 1, 100000) &&
     typeof b.started === "boolean" &&
-    list(b.participants, 200, participant) &&
+    list(b.participants, 200, isParticipant) &&
     unique(b.participants) &&
     (b.activeId === null ||
       (id(b.activeId) &&
@@ -146,12 +176,8 @@ export function parseCampaign(raw: string): CampaignState {
     list(b.events, 150, event) &&
     list(x.rolls, 100, roll) &&
     object(m) &&
-    typeof m.grid === "boolean" &&
     atlas(x.atlas) &&
-    (m.image === null ||
-      (typeof m.image === "string" &&
-        m.image.length <= 2_800_000 &&
-        /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(m.image)));
+    (m.image === null || isMapImage(m.image));
   if (!valid)
     throw new Error(
       "Der Spielstand enthält fehlende oder ungültige Werte. Der aktuelle Stand wurde nicht verändert.",
@@ -178,15 +204,25 @@ export function parseCampaign(raw: string): CampaignState {
   return state;
 }
 
-export function loadCampaign(): { state: CampaignState; error: string | null } {
+export interface LoadedCampaign {
+  state: CampaignState;
+  /** An unreadable save that the user can still download. */
+  damaged: string | null;
+}
+export function loadCampaign(): LoadedCampaign {
+  let raw: string | null = null;
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    return { state: raw ? parseCampaign(raw) : initialState(), error: null };
-  } catch {
+    raw = localStorage.getItem(STORAGE_KEY);
     return {
-      state: initialState(),
-      error:
-        "Der lokale Spielstand konnte nicht geladen werden. Beispieldaten sind geöffnet; der bisherige Speicher wird erst bei deiner nächsten Änderung ersetzt.",
+      state: raw ? parseCampaign(raw) : initialState(),
+      damaged: localStorage.getItem(DAMAGED_KEY),
     };
+  } catch {
+    try {
+      if (raw) localStorage.setItem(DAMAGED_KEY, raw);
+    } catch {
+      // No room for a copy; the original stays until the next change.
+    }
+    return { state: initialState(), damaged: raw };
   }
 }

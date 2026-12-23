@@ -20,9 +20,10 @@ import {
   ArrowUpRight,
 } from "lucide-react";
 import type { CampaignState, DiceResult, Role, View } from "./domain/types";
-import { rollDice, uid, timestamp } from "./domain/rules";
+import type { Actor, GameAction } from "./domain/actions";
 import { parseCampaign, MAX_IMPORT_SIZE } from "./domain/storage";
 import { useCampaign } from "./hooks/useCampaign";
+import { usePrefs } from "./hooks/usePrefs";
 import { D20, Modal } from "./components/ui";
 import { DiceTray, ROLL_DURATION } from "./components/DiceTray";
 import { Journal } from "./views/Journal";
@@ -43,13 +44,21 @@ const navigation = [
   { id: "map" as View, label: "Karten", icon: Map },
 ];
 export default function App() {
-  const { state, change, undo, canUndo, replace, error } = useCampaign();
+  const [prefs, setPrefs] = usePrefs();
+  const { role } = prefs;
+  const campaign = useCampaign();
+  const { damaged, saveError } = campaign;
+  const ownId =
+    campaign.state.characters.find((c) => c.id === prefs.ownId)?.id ||
+    campaign.state.characters[0]?.id ||
+    "";
+  const actor: Actor = {
+    role,
+    characterId: role === "player" ? ownId || null : null,
+  };
+  const canUndo = campaign.canUndo(actor);
   const [view, setView] = useState<View>("overview");
-  const [role, setRole] = useState<Role>("gm");
-  const [selectedId, setSelectedId] = useState(state.characters[0]?.id || "");
-  const [ownSelection, setOwnSelection] = useState(
-    state.characters[0]?.id || "",
-  );
+  const [selectedId, setSelectedId] = useState(ownId);
   const [notice, setNotice] = useState("");
   const [pendingRoll, setPendingRoll] = useState<DiceResult | null>(null);
   const rollTimer = useRef<number | null>(null);
@@ -66,11 +75,14 @@ export default function App() {
   const [importPreview, setImportPreview] = useState<CampaignState | null>(
     null,
   );
+  // A rolled result belongs to the table at once; it stays hidden until the dice have landed.
+  const state = pendingRoll
+    ? {
+        ...campaign.state,
+        rolls: campaign.state.rolls.filter((r) => r.id !== pendingRoll.id),
+      }
+    : campaign.state;
   const importRef = useRef<HTMLInputElement>(null);
-  const ownId =
-    state.characters.find((c) => c.id === ownSelection)?.id ||
-    state.characters[0]?.id ||
-    "";
   const activeLabel =
     navigation.find((n) => n.id === view)?.label || "Sitzungsnotizen";
   useEffect(() => {
@@ -81,51 +93,58 @@ export default function App() {
   }, [notice]);
   const roll: Roll = (formula, label = "", mode = "normal", secret = false) => {
     if (rollTimer.current !== null) return;
-    try {
-      const result: DiceResult = {
-        ...rollDice(formula, mode),
-        id: uid(),
+    const outcome = campaign.perform(
+      {
+        type: "dice.roll",
+        formula,
         label,
+        mode,
         secret: role === "gm" && secret,
-        time: timestamp(),
-      };
-      setNotice("");
-      setPendingRoll(result);
-      const duration = window.matchMedia("(prefers-reduced-motion: reduce)")
-        .matches
-        ? 120
-        : ROLL_DURATION;
-      rollTimer.current = window.setTimeout(() => {
-        change((s) => ({ ...s, rolls: [result, ...s.rolls].slice(0, 100) }));
-        setPendingRoll(null);
-        rollTimer.current = null;
-        if (!result.secret || roleRef.current === "gm")
-          setNotice(
-            (label ? label + ": " : "") +
-              result.total +
-              " gewürfelt (" +
-              result.formula +
-              ").",
-          );
-      }, duration);
-    } catch (e) {
-      setNotice(
-        e instanceof Error
-          ? e.message
-          : "Der Wurf konnte nicht ausgeführt werden.",
-      );
+      },
+      actor,
+    );
+    if (!outcome.ok) {
+      setNotice(outcome.error);
+      return;
     }
+    const result = outcome.table.state.rolls[0];
+    setNotice("");
+    setPendingRoll(result);
+    const duration = window.matchMedia("(prefers-reduced-motion: reduce)")
+      .matches
+      ? 120
+      : ROLL_DURATION;
+    rollTimer.current = window.setTimeout(() => {
+      setPendingRoll(null);
+      rollTimer.current = null;
+      if (!result.secret || roleRef.current === "gm")
+        setNotice(
+          (label ? label + ": " : "") +
+            result.total +
+            " gewürfelt (" +
+            result.formula +
+            ").",
+        );
+    }, duration);
   };
-  function exportCampaign() {
+  function act(action: GameAction) {
+    const outcome = campaign.perform(action, actor);
+    if (!outcome.ok) setNotice(outcome.error);
+    return outcome.ok;
+  }
+  function download(content: string, name: string) {
     const url = URL.createObjectURL(
-      new Blob([JSON.stringify(state, null, 2)], { type: "application/json" }),
+      new Blob([content], { type: "application/json" }),
     );
     const link = document.createElement("a");
     link.href = url;
     link.download =
-      "wuerfelwerk-" + new Date().toISOString().slice(0, 10) + ".json";
+      name + "-" + new Date().toISOString().slice(0, 10) + ".json";
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  function exportCampaign() {
+    download(JSON.stringify(campaign.state, null, 2), "wuerfelwerk");
     setNotice("Spielstand als JSON exportiert.");
   }
   async function importCampaign(file?: File) {
@@ -149,16 +168,11 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: "instant" });
   }
   function navigateFromOverview(next: View) {
-    if (next === "map")
-      change((s) => ({
-        ...s,
-        atlas: { activeMapId: "bridge", images: s.atlas?.images || {} },
-      }));
+    if (next === "map") setPrefs({ mapId: "bridge" });
     navigate(next);
   }
   function openCharacter(id: string) {
     setSelectedId(id);
-    if (role === "player") setOwnSelection(id);
     navigate("characters");
   }
   return (
@@ -237,9 +251,9 @@ export default function App() {
             <strong>{activeLabel}</strong>
           </div>
           <div className="topbar-actions">
-            <span className={"saved-indicator" + (error ? " save-error" : "")}>
-              {error ? <AlertCircle size={14} /> : <Check size={14} />}
-              <span>{error ? "Speicherhinweis" : "Lokal gespeichert"}</span>
+            <span className={"saved-indicator" + (saveError ? " save-error" : "")}>
+              {saveError ? <AlertCircle size={14} /> : <Check size={14} />}
+              <span>{saveError ? "Speicherhinweis" : "Lokal gespeichert"}</span>
             </span>
             <div className="topbar-divider" />
             <label className="role-select">
@@ -248,7 +262,7 @@ export default function App() {
                 aria-label="Ansicht wählen"
                 value={role}
                 onChange={(e) => {
-                  setRole(e.target.value as Role);
+                  setPrefs({ role: e.target.value as Role });
                   setNotice("");
                 }}
               >
@@ -262,7 +276,7 @@ export default function App() {
                 aria-label="Eigenen Charakter wählen"
                 value={ownId}
                 onChange={(e) => {
-                  setOwnSelection(e.target.value);
+                  setPrefs({ ownId: e.target.value });
                   setSelectedId(e.target.value);
                 }}
               >
@@ -279,8 +293,12 @@ export default function App() {
               title="Letzte Änderung rückgängig machen"
               aria-label="Letzte Änderung rückgängig machen"
               onClick={() => {
-                undo();
-                setNotice("Letzte Änderung zurückgenommen.");
+                const outcome = campaign.undo(actor);
+                setNotice(
+                  outcome.ok
+                    ? "Letzte Änderung zurückgenommen."
+                    : outcome.error,
+                );
               }}
             >
               <Undo2 size={18} />
@@ -309,10 +327,31 @@ export default function App() {
           </div>
         </header>
         <main id="main-content" tabIndex={-1}>
-          {error && (
+          {damaged && (
             <div className="error-banner" role="alert">
               <AlertCircle size={19} />
-              <span>{error}</span>
+              <span>
+                Ein gespeicherter Spielstand konnte nicht gelesen werden. Lade
+                ihn als Datei herunter, bevor du ihn verwirfst.
+              </span>
+              <button
+                className="button subtle small-button"
+                onClick={() => download(damaged, "wuerfelwerk-beschaedigt")}
+              >
+                Herunterladen
+              </button>
+              <button
+                className="button ghost small-button"
+                onClick={campaign.discardDamaged}
+              >
+                Verwerfen
+              </button>
+            </div>
+          )}
+          {saveError && (
+            <div className="error-banner" role="alert">
+              <AlertCircle size={19} />
+              <span>{saveError}</span>
               <button
                 className="button subtle small-button"
                 onClick={exportCampaign}
@@ -333,13 +372,14 @@ export default function App() {
               state={state}
               navigate={navigateFromOverview}
               role={role}
+              ownId={ownId}
               openCharacter={openCharacter}
             />
           )}
           {view === "characters" && (
             <Characters
               state={state}
-              change={change}
+              act={act}
               selectedId={selectedId}
               select={setSelectedId}
               role={role}
@@ -358,7 +398,7 @@ export default function App() {
           {view === "inventory" && (
             <Inventory
               state={state}
-              change={change}
+              act={act}
               selectedId={selectedId}
               select={setSelectedId}
               role={role}
@@ -368,7 +408,7 @@ export default function App() {
           {view === "combat" && (
             <CombatView
               state={state}
-              change={change}
+              act={act}
               role={role}
               ownId={ownId}
             />
@@ -376,16 +416,20 @@ export default function App() {
           {view === "map" && (
             <Atlas
               state={state}
-              change={change}
+              act={act}
               role={role}
               ownId={ownId}
               notify={setNotice}
+              activeId={prefs.mapId}
+              open={(mapId) => setPrefs({ mapId })}
+              battleGrid={prefs.battleGrid}
+              setBattleGrid={(battleGrid) => setPrefs({ battleGrid })}
             />
           )}
           {view === "journal" && (
             <Journal
               state={state}
-              change={change}
+              act={act}
               role={role}
               exportCampaign={exportCampaign}
               openImport={() => importRef.current?.click()}
@@ -461,7 +505,8 @@ export default function App() {
             <button
               className="button primary"
               onClick={() => {
-                replace(importPreview);
+                if (!act({ type: "campaign.replace", state: importPreview }))
+                  return;
                 setSelectedId(importPreview.characters[0]?.id || "");
                 setImportPreview(null);
                 setNotice("Spielstand erfolgreich importiert.");

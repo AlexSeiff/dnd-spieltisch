@@ -41,3 +41,11 @@ Browserprüfung im schmalen Codex-Vorschaufenster; keine separate Geräte-/Brows
 - Visuelle Prüfung in schmaler Vorschau und Desktopansicht. Eigene Kartenbilder verwenden den neuen verkleinernden Import; dieser Upload wurde noch nicht im Browser durchgespielt.
 - Die Schrift wird aus dem Build lokal geladen; der erzeugte relative CSS-Pfad und die ausgelieferte Fontdatei wurden geprüft.
 - Bestehende Nutzerdaten wurden nicht zurückgesetzt. Testwürfe erscheinen im normalen lokalen Verlauf.
+
+## Ergänzung: Spielaktionen und getrennte persönliche Einstellungen
+
+Datum: 23. Dezember 2026.
+
+- 38 automatisierte Tests erfolgreich, darunter Berechtigungen, Rückgängig je Teilnehmer, Konflikte und 40 zufällige Spielverläufe, die nach jedem Schritt gültig und vollständig rücknehmbar bleiben. TypeScript und Produktionsbuild erfolgreich.
+- In Chromium (1280 × 900) geprüft: Spieler- und SL-Rechte, Kampf, Inventar, Charakterbogen, Notizen, Würfe, zwei Tabs am selben Spielstand, Import/Export, vier detailreiche Kartenbilder und Wiederherstellung eines beschädigten Spielstands.
+- Weiterhin offen: Spieler sehen vorbereitete Gegner und alle Kartenorte. Das löst erst die Online-Etappe.

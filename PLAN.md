@@ -81,6 +81,12 @@ GitHub Pages liefert statische Dateien aus. Gemeinsame Live-Runden und geschütz
 
 **Abnahme:** Mindestens zwei Charaktere und drei Monster in einer Begegnung verwalten, Initiative würfeln, Züge wechseln, Schaden/Zustände ändern, Änderungen rückgängig machen, Browser neu laden und den Spielstand fortsetzen. Export und Import stellen den Stand wieder her.
 
+## Fundament für die Online-Runde (umgesetzt)
+
+- Jede Änderung ist eine Spielaktion mit Absender (`src/domain/actions.ts`): reines JSON, mit Berechtigungs- und Wertprüfung. Ein Server kann dieselbe Funktion verwenden und Kennung, Zeit und Würfel selbst vorgeben.
+- Rückgängig gilt je Teilnehmer und überschreibt keine zwischenzeitlichen Änderungen anderer. Würfe sind endgültig.
+- Persönliche Einstellungen (Rolle, eigener Charakter, geöffnete Karte, Raster) sind vom gemeinsamen Spielstand getrennt.
+
 ## Etappe 2 – gemeinsame Online-Runde
 
 - Anmeldung, Einladungen und Kampagnenmitgliedschaften.
@@ -131,4 +137,4 @@ Dynamische Beleuchtung, vollständige Regelautomatisierung und umfassender Regel
 
 Die ursprünglich später geplanten räumlichen Würfel sind jetzt als Canvas-Darstellung mit korrespondierenden Ergebnisflächen vorhanden. Charakterbögen verwenden eine Pergamentgestaltung; SL- und Charakternotizen eine lokal verfügbare Handschrift und Papiergestaltung.
 
-Der Atlas ergänzt Weltkarte, Stadtplan und Dungeon zur bestehenden Kampfkarte. Ortsbeschreibungen, Querverknüpfungen, Zoom, Mausverschiebung, optionales Raster und eigene Kartenbilder sind vorhanden. Kartenauswahl und Bilder werden im abwärtskompatibel ergänzten Datenmodell exportiert. Frei platzierbare eigene Orte, mehrere eigene Karten je Kategorie, Begegnungen auf beliebigen Karten und Sichtfreigabe bleiben weitere Etappen.
+Der Atlas ergänzt Weltkarte, Stadtplan und Dungeon zur bestehenden Kampfkarte. Ortsbeschreibungen, Querverknüpfungen, Zoom, Mausverschiebung, optionales Raster und eigene Kartenbilder sind vorhanden. Eigene Bilder werden im abwärtskompatibel ergänzten Datenmodell exportiert. Frei platzierbare eigene Orte, mehrere eigene Karten je Kategorie, Begegnungen auf beliebigen Karten und Sichtfreigabe bleiben weitere Etappen.

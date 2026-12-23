@@ -263,6 +263,7 @@ export function DiceRoom({
                     )}
                   </strong>
                   <small>
+                    {r.by && r.by.name + " · "}
                     {r.formula}
                     {r.mode !== "normal" &&
                       " · " +

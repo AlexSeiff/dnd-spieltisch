@@ -705,7 +705,7 @@ main:focus {
 .party-row:last-child {
   border-bottom: 0;
 }
-.party-row:hover .party-info strong {
+.party-row:enabled:hover .party-info strong {
   color: var(--green);
 }
 .party-info {

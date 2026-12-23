@@ -12,27 +12,27 @@ import {
   Flag,
   History,
 } from "lucide-react";
-import type { CampaignState, Combatant, Role } from "../domain/types";
+import type { CampaignState, Role } from "../domain/types";
 import { CONDITIONS } from "../domain/types";
+import { orderParticipants, uid } from "../domain/rules";
 import {
-  orderParticipants,
-  nextTurn,
-  appendEvent,
-  rollInitiative,
-  adjustParticipantHp,
-  uid,
-} from "../domain/rules";
-import { Avatar, HpBar, Modal, Empty, timeLabel } from "../components/ui";
-import type { Change } from "../components/ui";
+  Avatar,
+  HpBar,
+  Modal,
+  Empty,
+  NumberInput,
+  timeLabel,
+} from "../components/ui";
+import type { Act } from "../components/ui";
 
 export function CombatView({
   state,
-  change,
+  act,
   role,
   ownId,
 }: {
   state: CampaignState;
-  change: Change;
+  act: Act;
   role: Role;
   ownId: string;
 }) {
@@ -49,51 +49,23 @@ export function CombatView({
     selected && (role === "gm" || selected.characterId === ownId);
   const reveal = selected && (role === "gm" || selected.kind === "hero");
   const monsters = ordered.filter((p) => p.kind === "monster");
-  function advance() {
-    change((s) => {
-      const next = nextTurn(s.combat);
-      const target = next.participants.find((p) => p.id === next.activeId);
-      return {
-        ...s,
-        combat: appendEvent(
-          next,
-          target
-            ? "Runde " + next.round + ": " + target.name + " ist am Zug."
-            : "Keine aktiven Kampfteilnehmer vorhanden.",
-        ),
-      };
-    });
-  }
   function addMonster(form: HTMLFormElement) {
     const data = new FormData(form),
       id = uid();
-    const monster: Combatant = {
-      id,
-      name: String(data.get("name")).trim(),
-      kind: "monster",
-      hp: Number(data.get("hp")),
-      maxHp: Number(data.get("hp")),
-      tempHp: 0,
-      ac: Number(data.get("ac")),
-      dexterity: Number(data.get("dexterity")),
-      initiative: Number(data.get("initiative")),
-      conditions: [],
-      x: 8,
-      y: 2,
-      color: "red",
-    };
-    change((s) => ({
-      ...s,
-      combat: appendEvent(
-        { ...s.combat, participants: [...s.combat.participants, monster] },
-        monster.name + " tritt der Begegnung bei.",
-      ),
-    }));
+    const added = act({
+      type: "combat.addMonster",
+      monster: {
+        id,
+        name: String(data.get("name")),
+        maxHp: Number(data.get("hp")),
+        ac: Number(data.get("ac")),
+        dexterity: Number(data.get("dexterity")),
+        initiative: Number(data.get("initiative")),
+      },
+    });
+    if (!added) return;
     setSelectedId(id);
     setAddOpen(false);
-  }
-  function rollAll() {
-    change((s) => ({ ...s, combat: rollInitiative(s.combat) }));
   }
   return (
     <>
@@ -144,22 +116,14 @@ export function CombatView({
                 className="icon-button"
                 title="Kampf beenden und Rundenzähler zurücksetzen"
                 aria-label="Kampf beenden"
-                onClick={() =>
-                  change((s) => ({
-                    ...s,
-                    combat: appendEvent(
-                      { ...s.combat, started: false, activeId: null, round: 1 },
-                      "Kampf beendet. Trefferpunkte und Zustände bleiben erhalten.",
-                    ),
-                  }))
-                }
+                onClick={() => act({ type: "combat.end" })}
               >
                 <Flag size={19} />
               </button>
             )}
             <button
               className="button primary"
-              onClick={advance}
+              onClick={() => act({ type: "combat.advance" })}
               disabled={!ordered.some((p) => p.kind === "hero" || p.hp > 0)}
             >
               {state.combat.started ? (
@@ -189,7 +153,7 @@ export function CombatView({
             {role === "gm" && (
               <button
                 className="button ghost small-button"
-                onClick={rollAll}
+                onClick={() => act({ type: "combat.rollInitiative" })}
                 disabled={!ordered.length || state.combat.started}
                 title={
                   state.combat.started
@@ -221,30 +185,19 @@ export function CombatView({
               }
             >
               {role === "gm" ? (
-                <input
+                <NumberInput
                   className="initiative-input"
                   aria-label={"Initiative " + p.name}
-                  type="number"
                   min={-100}
                   max={1000}
                   value={p.initiative}
-                  onChange={(e) => {
-                    const value = Number(e.target.value);
-                    if (
-                      Number.isInteger(value) &&
-                      value >= -100 &&
-                      value <= 1000
-                    )
-                      change((s) => ({
-                        ...s,
-                        combat: {
-                          ...s.combat,
-                          participants: s.combat.participants.map((x) =>
-                            x.id === p.id ? { ...x, initiative: value } : x,
-                          ),
-                        },
-                      }));
-                  }}
+                  onCommit={(initiative) =>
+                    act({
+                      type: "combat.setInitiative",
+                      participantId: p.id,
+                      initiative,
+                    })
+                  }
                 />
               ) : (
                 <span className="initiative-input">{p.initiative}</span>
@@ -359,9 +312,11 @@ export function CombatView({
                         amount > 100000
                       }
                       onClick={() =>
-                        change((s) =>
-                          adjustParticipantHp(s, selected.id, -amount),
-                        )
+                        act({
+                          type: "combat.adjustHp",
+                          participantId: selected.id,
+                          amount: -amount,
+                        })
                       }
                     >
                       − Schaden
@@ -374,9 +329,11 @@ export function CombatView({
                         amount > 100000
                       }
                       onClick={() =>
-                        change((s) =>
-                          adjustParticipantHp(s, selected.id, amount),
-                        )
+                        act({
+                          type: "combat.adjustHp",
+                          participantId: selected.id,
+                          amount,
+                        })
                       }
                     >
                       + Heilung
@@ -384,35 +341,18 @@ export function CombatView({
                   </div>
                   <label className="field temp-hp">
                     Temporäre Trefferpunkte
-                    <input
-                      type="number"
+                    <NumberInput
+                      key={selected.id}
                       min={0}
                       max={100000}
                       value={selected.tempHp}
-                      onChange={(e) => {
-                        const value = Number(e.target.value);
-                        if (
-                          Number.isInteger(value) &&
-                          value >= 0 &&
-                          value <= 100000
-                        )
-                          change((s) => ({
-                            ...s,
-                            characters: s.characters.map((c) =>
-                              c.id === selected.characterId
-                                ? { ...c, tempHp: value }
-                                : c,
-                            ),
-                            combat: {
-                              ...s.combat,
-                              participants: s.combat.participants.map((p) =>
-                                p.id === selected.id
-                                  ? { ...p, tempHp: value }
-                                  : p,
-                              ),
-                            },
-                          }));
-                      }}
+                      onCommit={(tempHp) =>
+                        act({
+                          type: "combat.setTempHp",
+                          participantId: selected.id,
+                          tempHp,
+                        })
+                      }
                     />
                   </label>
                 </div>
@@ -428,26 +368,12 @@ export function CombatView({
                           <button
                             aria-label={c + " entfernen"}
                             onClick={() =>
-                              change((s) => ({
-                                ...s,
-                                combat: appendEvent(
-                                  {
-                                    ...s.combat,
-                                    participants: s.combat.participants.map(
-                                      (p) =>
-                                        p.id === selected.id
-                                          ? {
-                                              ...p,
-                                              conditions: p.conditions.filter(
-                                                (x) => x !== c,
-                                              ),
-                                            }
-                                          : p,
-                                    ),
-                                  },
-                                  selected.name + ": " + c + " endet.",
-                                ),
-                              }))
+                              act({
+                                type: "combat.setCondition",
+                                participantId: selected.id,
+                                condition: c,
+                                active: false,
+                              })
                             }
                           >
                             <X size={12} />
@@ -467,23 +393,12 @@ export function CombatView({
                       const value = e.target.value;
                       setCondition("");
                       if (value)
-                        change((s) => ({
-                          ...s,
-                          combat: appendEvent(
-                            {
-                              ...s.combat,
-                              participants: s.combat.participants.map((p) =>
-                                p.id === selected.id
-                                  ? {
-                                      ...p,
-                                      conditions: [...p.conditions, value],
-                                    }
-                                  : p,
-                              ),
-                            },
-                            selected.name + ": " + value + ".",
-                          ),
-                        }));
+                        act({
+                          type: "combat.setCondition",
+                          participantId: selected.id,
+                          condition: value,
+                          active: true,
+                        });
                     }}
                   >
                     <option value="">+ Zustand hinzufügen</option>
@@ -499,32 +414,9 @@ export function CombatView({
                 <button
                   className="button ghost remove-participant"
                   onClick={() =>
-                    change((s) => {
-                      let combat =
-                        s.combat.activeId === selected.id
-                          ? nextTurn(s.combat)
-                          : s.combat;
-                      combat = {
-                        ...combat,
-                        participants: combat.participants.filter(
-                          (p) => p.id !== selected.id,
-                        ),
-                      };
-                      if (
-                        !combat.participants.some(
-                          (p) => p.id === combat.activeId,
-                        )
-                      )
-                        combat = combat.started
-                          ? nextTurn({ ...combat, activeId: null })
-                          : { ...combat, activeId: null };
-                      return {
-                        ...s,
-                        combat: appendEvent(
-                          combat,
-                          selected.name + " aus der Begegnung entfernt.",
-                        ),
-                      };
+                    act({
+                      type: "combat.removeMonster",
+                      participantId: selected.id,
                     })
                   }
                 >

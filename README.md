@@ -23,8 +23,8 @@ npm.cmd run dev
 - Inventar je Charakter: Suche, Kategorien, eigene Items, Mengen, Ausrüsten, Gewicht und Gold.
 - Kampf: Initiative, Runden, aktiver Zug, eigene Monster, Schaden/Heilung, Zustände und Ereignisverlauf.
 - Trefferpunkte zwischen Kampf und Charakterbogen synchronisiert.
-- Letzte 30 Änderungen während der aktuellen Browser-Sitzung rückgängig machen.
-- Rasterkarte mit eigenen SVG-Beispielgrafiken, Bildimport (PNG/JPEG/WebP bis 2 MB) und Figuren. Figur auswählen, dann Zielfeld anklicken; alternativ Pfeiltasten.
+- Letzte 30 Änderungen je Teilnehmer während der aktuellen Browser-Sitzung rückgängig machen. Spieler nehmen nur eigene Schritte zurück, der Spielleiter den jeweils letzten Schritt am Tisch. Würfe sind endgültig.
+- Rasterkarte mit eigenen SVG-Beispielgrafiken, Bildimport (PNG/JPEG/WebP bis 8 MB) und Figuren. Figur auswählen, dann Zielfeld anklicken; alternativ Pfeiltasten.
 - Kampagnenname, Kapitel, Sitzung, Begegnungsname und SL-Notizen bearbeiten.
 - Automatisches lokales Speichern, JSON-Export und validierter Import mit Vorschau.
 
@@ -34,9 +34,13 @@ Alle Daten liegen im localStorage dieses Browsers unter wuerfelwerk.campaign.v1.
 
 Rückgängig ist auf 30 Schritte begrenzt und wird nicht über Neuladen hinweg gespeichert. Importe überschreiben erst nach Bestätigung den aktuellen Stand; sie sind ebenfalls rückgängig machbar. Importdateien sind auf 16 MB begrenzt.
 
-Die Rollenumschaltung ist eine lokale Bedienvorschau. Sie blendet SL-Funktionen und geheime Würfe in der Spieleransicht aus, bietet aber keine Sicherheitsgrenze. Spielerdaten liegen weiterhin im gleichen Browser. Ein Wechsel des eigenen Charakters simuliert verschiedene Spieler.
+Die Rollenumschaltung ist eine lokale Bedienvorschau. Spieler können nur ihren eigenen Helden verändern. Die Ansicht blendet SL-Funktionen und geheime Würfe in der Spieleransicht aus, bietet aber keine Sicherheitsgrenze. Spielerdaten liegen weiterhin im gleichen Browser. Ein Wechsel des eigenen Charakters simuliert verschiedene Spieler.
 
-Nur einen Tab je Spielstand bearbeiten: Gleichzeitige Bearbeitung in mehreren Tabs oder Geräten wird in dieser Version nicht zusammengeführt. Würfelergebnisse werden lokal über Web Crypto erzeugt und sind in der Online-Etappe serverseitig zu erzeugen/validieren.
+Mehrere Tabs desselben Browsers zeigen denselben Spielstand und übernehmen Änderungen voneinander, zum Beispiel ein Tab als Spielleiter und einer als Spieler. Verschiedene Browser und Geräte werden noch nicht verbunden. Rolle, eigener Charakter, geöffnete Karte und Kampfraster sind persönliche Einstellungen des Tabs und nicht Teil des Spielstands.
+
+Ein nicht lesbarer Spielstand wird zur Seite gelegt und lässt sich über den Hinweis am Seitenanfang herunterladen.
+
+Würfelergebnisse werden lokal über Web Crypto erzeugt und sind in der Online-Etappe serverseitig zu erzeugen/validieren.
 
 ## Noch geplant
 
@@ -69,7 +73,9 @@ Vite verwendet relative Assetpfade (base: './'). Die App benötigt keine Server-
 ## Projektstruktur
 
 - src/domain/: Datenmodell, Würfel-/Kampflogik, Speicherung und Beispieldaten.
-- src/hooks/: Zustandsverwaltung, automatisches Speichern und Undo.
+  - actions.ts: alle Spielaktionen, ihre Berechtigungen und Prüfungen. Jede Änderung am Spielstand läuft über applyAction.
+  - table.ts und patch.ts: Rückgängig je Teilnehmer.
+- src/hooks/: gemeinsamer Spielstand mit automatischem Speichern (useCampaign) und persönliche Einstellungen (usePrefs).
 - src/components/: gemeinsame UI und Rasterkarte.
 - src/views/: Übersicht, Charakterbogen, Würfelraum, Inventar und Kampf.
 - tests/: Domänentests mit dem eingebauten Node-Test-Runner.
@@ -88,7 +94,7 @@ Kampagne, Charaktere, Gegenstandsbeschreibungen und Kartenillustration sind eige
 - Sitzungsnotizen und Charakternotizen verwenden ein Papier-/Notizbuchdesign. Die Handschrift Caveat liegt lokal in public/fonts; die SIL-OFL-Lizenz liegt daneben. Quelle: https://github.com/google/fonts/tree/main/ofl/caveat.
 - Der Atlas enthält Weltkarte, Stadtplan, Dungeon und Kampfkarte. Markierte Orte zeigen Beschreibungen; einige führen direkt zur passenden anderen Karte.
 - Welt-/Stadt-/Dungeon-Karten lassen sich bis 250 % vergrößern und mit Maus oder Scrollen verschieben. Ein optionales Raster unterstützt die Orientierung.
-- Eigene Bilder können die drei Atlaskarten ersetzen (PNG/JPEG/WebP bis 8 MB, lokal auf maximal 2000 Pixel und eine kleinere JPEG-Datei umgerechnet). Beispielmarkierungen werden dabei ausgeblendet; mit Zurücksetzen kommt die Beispielkarte zurück. Die Kampfkarte verwendet weiterhin ihren bisherigen separaten Bildimport bis 2 MB.
-- Kartenauswahl und eigene Bilder werden gespeichert und exportiert. Alte Spielstände ohne Atlas bleiben kompatibel; das JSON-Importlimit beträgt jetzt 16 MB. Die verfügbare Kapazität des Browser-Speichers kann früher erreicht sein; Speicherfehler bleiben sichtbar, ein Export ist weiterhin möglich.
+- Eigene Bilder können die drei Atlaskarten ersetzen (PNG/JPEG/WebP bis 8 MB, lokal auf maximal 2000 Pixel und höchstens 1 Million Zeichen als JPEG umgerechnet, damit vier Karten in den Browser-Speicher passen). Beispielmarkierungen werden dabei ausgeblendet; mit Zurücksetzen kommt die Beispielkarte zurück. Die Kampfkarte verwendet denselben Bildimport.
+- Eigene Bilder werden gespeichert und exportiert. Alte Spielstände ohne Atlas bleiben kompatibel; das JSON-Importlimit beträgt jetzt 16 MB. Die verfügbare Kapazität des Browser-Speichers kann früher erreicht sein; Speicherfehler bleiben sichtbar, ein Export ist weiterhin möglich.
 
 Die Karten sind selbst erstellte schematische Beispiele. Eine vollständige Kartenbearbeitung, eigene Ortsmarkierungen, Entfernungsmessung und Sichtfreigabe sind weitere Ausbauschritte.

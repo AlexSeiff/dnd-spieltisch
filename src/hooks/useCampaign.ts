@@ -1,71 +1,80 @@
-import { useEffect, useReducer, useRef, useState } from "react";
-import type { CampaignState } from "../domain/types";
-import { loadCampaign, STORAGE_KEY } from "../domain/storage";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { ActionContext, Actor, GameAction } from "../domain/actions";
+import { canUndo, perform, undo } from "../domain/table";
+import type { Outcome, Table } from "../domain/table";
+import { secureDie, timestamp, uid } from "../domain/rules";
+import {
+  DAMAGED_KEY,
+  STORAGE_KEY,
+  loadCampaign,
+  parseCampaign,
+} from "../domain/storage";
 
-type Action =
-  | {
-      type: "change";
-      update: (s: CampaignState) => CampaignState;
-      record: boolean;
-    }
-  | { type: "undo" }
-  | { type: "replace"; state: CampaignState };
-interface History {
-  present: CampaignState;
-  past: CampaignState[];
-  loadError: string | null;
-}
-function reducer(history: History, action: Action): History {
-  if (action.type === "undo") {
-    const previous = history.past.at(-1);
-    return previous
-      ? { ...history, present: previous, past: history.past.slice(0, -1) }
-      : history;
-  }
-  if (action.type === "replace")
-    return {
-      present: action.state,
-      past: [...history.past, history.present].slice(-30),
-      loadError: null,
-    };
-  const next = action.update(history.present);
-  return next === history.present
-    ? history
-    : {
-        ...history,
-        loadError: null,
-        present: next,
-        past: action.record
-          ? [...history.past, history.present].slice(-30)
-          : history.past,
-      };
-}
+const newContext = (): ActionContext => ({
+  id: uid(),
+  time: timestamp(),
+  die: secureDie,
+});
+
 export function useCampaign() {
-  const [history, dispatch] = useReducer(reducer, null, () => {
-    const loaded = loadCampaign();
-    return { present: loaded.state, past: [], loadError: loaded.error };
-  });
-  const lastSaved = useRef(history.present);
+  const [loaded] = useState(loadCampaign);
+  const [table, setTable] = useState<Table>({ state: loaded.state, past: [] });
+  const [damaged, setDamaged] = useState(loaded.damaged);
   const [saveError, setSaveError] = useState<string | null>(null);
+  // Always the newest table, also for several actions within one event.
+  const current = useRef(table);
+  const lastSaved = useRef(table.state);
+
+  const commit = useCallback((next: Table) => {
+    current.current = next;
+    setTable(next);
+  }, []);
+  const settle = (outcome: Outcome) => {
+    commit(outcome.table);
+    return outcome;
+  };
+
   useEffect(() => {
-    if (history.present === lastSaved.current) return;
+    if (table.state === lastSaved.current) return;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(history.present));
-      lastSaved.current = history.present;
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(table.state));
+      lastSaved.current = table.state;
       setSaveError(null);
     } catch {
       setSaveError(
         "Speichern im Browser fehlgeschlagen. Bitte exportiere deinen Spielstand als Sicherung.",
       );
     }
-  }, [history.present]);
+  }, [table.state]);
+
+  // Another tab at the same table saved: take over its state instead of overwriting it.
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== STORAGE_KEY || !e.newValue) return;
+      if (lastSaved.current !== current.current.state) return;
+      try {
+        const state = parseCampaign(e.newValue);
+        lastSaved.current = state;
+        commit({ ...current.current, state });
+      } catch {
+        // Written by an incompatible version; keep what this tab has.
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [commit]);
+
   return {
-    state: history.present,
-    canUndo: history.past.length > 0,
-    error: saveError || history.loadError,
-    change: (update: (s: CampaignState) => CampaignState, record = true) =>
-      dispatch({ type: "change", update, record }),
-    undo: () => dispatch({ type: "undo" }),
-    replace: (state: CampaignState) => dispatch({ type: "replace", state }),
+    state: table.state,
+    canUndo: (actor: Actor) => canUndo(table, actor),
+    saveError,
+    damaged,
+    discardDamaged: () => {
+      localStorage.removeItem(DAMAGED_KEY);
+      setDamaged(null);
+    },
+    perform: (action: GameAction, actor: Actor) =>
+      settle(perform(current.current, action, actor, newContext())),
+    undo: (actor: Actor) => settle(undo(current.current, actor)),
   };
 }

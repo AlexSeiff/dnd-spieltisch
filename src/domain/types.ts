@@ -78,17 +78,20 @@ export interface DiceResult {
   label: string;
   secret: boolean;
   time: string;
+  /** Who rolled. Missing on rolls saved before actions had a sender. */
+  by?: { role: Role; characterId: string | null; name: string };
 }
 export type MapId = "world" | "city" | "dungeon" | "bridge";
 export const MAP_IDS: MapId[] = ["world", "city", "dungeon", "bridge"];
+/** Shared by the whole table. Personal view settings live in hooks/usePrefs.ts. */
 export interface CampaignState {
   schemaVersion: 1;
   campaign: { name: string; chapter: string; session: number; notes: string };
   characters: Character[];
   combat: Combat;
   rolls: DiceResult[];
-  map: { image: string | null; grid: boolean };
-  atlas?: { activeMapId: MapId; images: Partial<Record<MapId, string>> };
+  map: { image: string | null };
+  atlas?: { images: Partial<Record<MapId, string>> };
 }
 export const STATS: { key: StatKey; label: string; short: string }[] = [
   { key: "strength", label: "Stärke", short: "STÄ" },

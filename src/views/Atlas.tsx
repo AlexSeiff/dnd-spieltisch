@@ -15,7 +15,8 @@ import {
 } from "lucide-react";
 import type { CampaignState, MapId, Role } from "../domain/types";
 import { ATLAS_MAPS, atlasMap } from "../domain/atlas";
-import type { Change } from "../components/ui";
+import type { Act } from "../components/ui";
+import { readMapImage } from "../components/mapImage";
 import { BattleMap } from "../components/BattleMap";
 import { WorldMap, CityMap, DungeonMap } from "../components/MapArt";
 const icons = {
@@ -35,19 +36,26 @@ function Art({ id }: { id: MapId }) {
 }
 export function Atlas({
   state,
-  change,
+  act,
   role,
   ownId,
   notify,
+  activeId,
+  open: openMap,
+  battleGrid,
+  setBattleGrid,
 }: {
   state: CampaignState;
-  change: Change;
+  act: Act;
   role: Role;
   ownId: string;
   notify: (message: string) => void;
+  activeId: MapId;
+  open: (id: MapId) => void;
+  battleGrid: boolean;
+  setBattleGrid: (grid: boolean) => void;
 }) {
-  const activeId = state.atlas?.activeMapId || "world",
-    map = atlasMap(activeId);
+  const map = atlasMap(activeId);
   const [selectedId, setSelectedId] = useState(""),
     [zoom, setZoom] = useState(1),
     [grid, setGrid] = useState(false);
@@ -68,10 +76,7 @@ export function Atlas({
     setGrid(false);
   }, [activeId]);
   const open = (id: MapId) => {
-    change((s) => ({
-      ...s,
-      atlas: { activeMapId: id, images: s.atlas?.images || {} },
-    }));
+    openMap(id);
     requestAnimationFrame(() =>
       document
         .getElementById("atlas-active-map")
@@ -86,51 +91,14 @@ export function Atlas({
   };
   async function upload(file?: File) {
     if (!file) return;
-    if (
-      !["image/png", "image/jpeg", "image/webp"].includes(file.type) ||
-      file.size > 8_000_000
-    ) {
-      notify("Bitte ein PNG-, JPG- oder WebP-Bild bis 8 MB wählen.");
-      return;
-    }
     try {
-      const bitmap = await createImageBitmap(file),
-        ratio = Math.min(1, 2000 / Math.max(bitmap.width, bitmap.height));
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.max(1, Math.round(bitmap.width * ratio));
-      canvas.height = Math.max(1, Math.round(bitmap.height * ratio));
-      const ctx = canvas.getContext("2d");
-      if (!ctx) {
-        bitmap.close();
-        throw new Error("Das Bild konnte nicht verarbeitet werden.");
-      }
-      ctx.fillStyle = "#efe4c6";
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-      bitmap.close();
-      let encoded = canvas.toDataURL("image/jpeg", 0.85);
-      if (encoded.length > 2_800_000)
-        encoded = canvas.toDataURL("image/jpeg", 0.6);
-      if (encoded.length > 2_800_000)
-        throw new Error(
-          "Die Karte ist zu detailreich. Bitte ein kleineres Bild verwenden.",
+      const image = await readMapImage(file);
+      if (act({ type: "map.setImage", mapId: activeId, image }))
+        notify(
+          "Eigene Karte geladen. Die Ortsmarkierungen der Beispielkarte sind ausgeblendet.",
         );
-      change((s) => ({
-        ...s,
-        atlas: {
-          activeMapId: activeId,
-          images: { ...s.atlas?.images, [activeId]: encoded },
-        },
-      }));
-      notify(
-        "Eigene Karte geladen. Die Ortsmarkierungen der Beispielkarte sind ausgeblendet.",
-      );
     } catch (e) {
-      notify(
-        e instanceof Error
-          ? e.message
-          : "Die Karte konnte nicht geladen werden.",
-      );
+      notify((e as Error).message);
     }
   }
   const changeZoom = (value: number) => {
@@ -217,10 +185,12 @@ export function Atlas({
           </div>
           <BattleMap
             state={state}
-            change={change}
+            act={act}
             role={role}
             ownId={ownId}
             notify={notify}
+            grid={battleGrid}
+            setGrid={setBattleGrid}
           />
         </section>
       ) : (
@@ -279,13 +249,10 @@ export function Atlas({
                     className="icon-button"
                     aria-label="Beispielkarte wiederherstellen"
                     onClick={() =>
-                      change((s) => {
-                        const images = { ...s.atlas?.images };
-                        delete images[activeId];
-                        return {
-                          ...s,
-                          atlas: { activeMapId: activeId, images },
-                        };
+                      act({
+                        type: "map.setImage",
+                        mapId: activeId,
+                        image: null,
                       })
                     }
                   >

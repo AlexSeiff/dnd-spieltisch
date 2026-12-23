@@ -7,17 +7,18 @@ import {
   Laptop,
 } from "lucide-react";
 import type { CampaignState, Role } from "../domain/types";
-import type { Change } from "../components/ui";
+import { NumberInput } from "../components/ui";
+import type { Act } from "../components/ui";
 
 export function Journal({
   state,
-  change,
+  act,
   role,
   exportCampaign,
   openImport,
 }: {
   state: CampaignState;
-  change: Change;
+  act: Act;
   role: Role;
   exportCampaign: () => void;
   openImport: () => void;
@@ -59,13 +60,12 @@ export function Journal({
                   <input
                     maxLength={150}
                     value={state.campaign.name}
-                    onChange={(e) => {
-                      const value = e.target.value;
-                      change((s) => ({
-                        ...s,
-                        campaign: { ...s.campaign, name: value },
-                      }));
-                    }}
+                    onChange={(e) =>
+                      act({
+                        type: "campaign.update",
+                        changes: { name: e.target.value },
+                      })
+                    }
                   />
                 </label>
                 <div className="form-grid">
@@ -74,34 +74,23 @@ export function Journal({
                     <input
                       maxLength={150}
                       value={state.campaign.chapter}
-                      onChange={(e) => {
-                        const value = e.target.value;
-                        change((s) => ({
-                          ...s,
-                          campaign: { ...s.campaign, chapter: value },
-                        }));
-                      }}
+                      onChange={(e) =>
+                        act({
+                          type: "campaign.update",
+                          changes: { chapter: e.target.value },
+                        })
+                      }
                     />
                   </label>
                   <label className="field">
                     Sitzung
-                    <input
-                      type="number"
+                    <NumberInput
                       min={1}
                       max={9999}
                       value={state.campaign.session}
-                      onChange={(e) => {
-                        const value = Number(e.target.value);
-                        if (
-                          Number.isInteger(value) &&
-                          value >= 1 &&
-                          value <= 9999
-                        )
-                          change((s) => ({
-                            ...s,
-                            campaign: { ...s.campaign, session: value },
-                          }));
-                      }}
+                      onCommit={(session) =>
+                        act({ type: "campaign.update", changes: { session } })
+                      }
                     />
                   </label>
                 </div>
@@ -110,13 +99,9 @@ export function Journal({
                   <input
                     maxLength={150}
                     value={state.combat.name}
-                    onChange={(e) => {
-                      const value = e.target.value;
-                      change((s) => ({
-                        ...s,
-                        combat: { ...s.combat, name: value },
-                      }));
-                    }}
+                    onChange={(e) =>
+                      act({ type: "combat.rename", name: e.target.value })
+                    }
                   />
                 </label>
               </div>
@@ -150,13 +135,12 @@ export function Journal({
                   rows={13}
                   maxLength={100000}
                   value={state.campaign.notes}
-                  onChange={(e) => {
-                    const value = e.target.value;
-                    change((s) => ({
-                      ...s,
-                      campaign: { ...s.campaign, notes: value },
-                    }));
-                  }}
+                  onChange={(e) =>
+                    act({
+                      type: "campaign.update",
+                      changes: { notes: e.target.value },
+                    })
+                  }
                   placeholder="Liebes Abenteuerbuch, heute …"
                   spellCheck
                   lang="de"

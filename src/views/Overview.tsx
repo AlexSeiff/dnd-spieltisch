@@ -19,11 +19,13 @@ export function Overview({
   state,
   navigate,
   role,
+  ownId,
   openCharacter,
 }: {
   state: CampaignState;
   navigate: (view: View) => void;
   role: Role;
+  ownId: string;
   openCharacter: (id: string) => void;
 }) {
   const current = state.combat.participants.find(
@@ -135,6 +137,7 @@ export function Overview({
               <button
                 className="party-row"
                 key={c.id}
+                disabled={role === "player" && c.id !== ownId}
                 onClick={() => openCharacter(c.id)}
               >
                 <Avatar name={c.name} color={c.color} />
@@ -310,6 +313,7 @@ export function Overview({
                   <div>
                     <strong>{r.label || r.formula}</strong>
                     <small>
+                      {r.by && r.by.name + " · "}
                       {r.formula} · {timeLabel(r.time)}
                     </small>
                   </div>
